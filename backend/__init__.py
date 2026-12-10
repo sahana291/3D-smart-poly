@@ -1,0 +1,1 @@
+# SMARTPOLY Python backend package

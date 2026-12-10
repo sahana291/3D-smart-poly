@@ -1,0 +1,172 @@
+import React from 'react';
+
+function formatNumber(value, decimals = 2) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '--';
+  return value.toFixed(decimals);
+}
+
+function formatInteger(value) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '--';
+  return Math.round(value).toString();
+}
+
+function getRoseStageName(progress01) {
+  if (progress01 < 0.2) return 'SEEDLING';
+  if (progress01 < 0.45) return 'VEGETATIVE GROWTH';
+  if (progress01 < 0.7) return 'BUD FORMATION';
+  if (progress01 < 0.9) return 'FLOWERING';
+  return 'HARVEST / MATURE';
+}
+
+export default function RoseTelemetryPanel({
+  connectionState,
+  sensorData,
+  systemStatus,
+  fanStatus,
+  growthProgress01,
+  isPreviewMode,
+  onTogglePreviewMode,
+  onScrubProgress,
+  isResetting,
+  onResetSimulation,
+}) {
+  const isDisconnected = connectionState === 'disconnected';
+  const isConnecting = connectionState === 'connecting';
+  const mode = systemStatus?.mode || sensorData?.mode || 'SIMULATION';
+  const simStatus = systemStatus?.simulation_status;
+
+  let statusLabel = 'CONNECTING';
+  let statusVariant = 'is-connecting';
+
+  if (isDisconnected) {
+    statusLabel = 'CONNECTION LOST';
+    statusVariant = 'is-lost';
+  } else if (!isConnecting) {
+    if (mode === 'HARDWARE') {
+      statusLabel = 'ESP32 HARDWARE';
+      statusVariant = 'is-live';
+    } else if (simStatus === 'STALE') {
+      statusLabel = 'SIMULATED DATA · PAUSED';
+      statusVariant = 'is-stale';
+    } else {
+      statusLabel = 'SIMULATED DATA';
+      statusVariant = 'is-simulated';
+    }
+  }
+
+  const hasReading = connectionState === 'connected' && Boolean(sensorData);
+  const fanActive = hasReading && fanStatus === 'ON';
+  const pct = Math.round(Math.min(100, Math.max(0, growthProgress01 * 100)));
+  const stageName = getRoseStageName(growthProgress01);
+
+  return (
+    <aside className="telemetry-panel" aria-label="SMARTPOLY Rose Digital Twin Telemetry">
+      <div className="telemetry-header">
+        <span className="telemetry-title">SMARTPOLY · ROSE</span>
+        <span className={`telemetry-badge ${statusVariant}`}>
+          <span className="telemetry-dot" aria-hidden="true" />
+          {statusLabel}
+        </span>
+      </div>
+
+      <dl className="telemetry-grid">
+        <div className="telemetry-row">
+          <dt className="telemetry-label">TEMPERATURE</dt>
+          <dd className="telemetry-value">
+            {hasReading ? formatNumber(sensorData.temperature, 2) : '--'}
+            <span className="telemetry-unit">°C</span>
+          </dd>
+        </div>
+
+        <div className="telemetry-row">
+          <dt className="telemetry-label">AIR HUMIDITY</dt>
+          <dd className="telemetry-value">
+            {hasReading ? formatNumber(sensorData.humidity, 2) : '--'}
+            <span className="telemetry-unit">%</span>
+          </dd>
+        </div>
+
+        <div className="telemetry-row">
+          <dt className="telemetry-label">LIGHT INTENSITY</dt>
+          <dd className="telemetry-value">
+            {hasReading ? formatInteger(sensorData.light_intensity) : '--'}
+            <span className="telemetry-unit">lux</span>
+          </dd>
+        </div>
+
+        <div className="telemetry-row">
+          <dt className="telemetry-label">SOIL MOISTURE</dt>
+          <dd className="telemetry-value">
+            {hasReading ? formatNumber(sensorData.soil_moisture, 2) : '--'}
+            <span className="telemetry-unit">%</span>
+          </dd>
+        </div>
+
+        <div className="telemetry-row telemetry-row-fan">
+          <dt className="telemetry-label">
+            EXHAUST FAN
+            <span className="telemetry-sublabel">
+              {hasReading ? (fanActive ? 'VENTILATION ACTIVE' : 'VENTILATION INACTIVE') : '--'}
+            </span>
+          </dt>
+          <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>
+            {hasReading ? fanStatus : '--'}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="growth-section">
+        <div className="growth-header">
+          <span className="telemetry-label">3D ROSE GROWTH</span>
+          <span className="growth-sim-tag">
+            {isPreviewMode ? 'STAGE PREVIEW' : 'LIVE · SIMULATED'}
+          </span>
+        </div>
+
+        <div className="growth-stage-row">
+          <span className="growth-stage-name">{stageName}</span>
+          <span className="growth-metrics">{pct}%</span>
+        </div>
+
+        <div className="growth-bar-track" aria-hidden="true">
+          <div className="growth-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={pct}
+          onChange={(e) => {
+            if (!isPreviewMode) onTogglePreviewMode(true);
+            onScrubProgress(Number(e.target.value) / 100);
+          }}
+          className="rp-hud-slider"
+          aria-label="Preview 3D Rose Growth Stage"
+          title="Drag to inspect real-life Rose stages in 3D (Seedling → Vegetative → Bud → Flowering → Harvest)"
+        />
+
+        <div className="growth-footer">
+          <button
+            type="button"
+            className="growth-reset-btn"
+            onClick={() => onTogglePreviewMode(!isPreviewMode)}
+          >
+            {isPreviewMode ? 'SYNC LIVE' : 'PREVIEW STAGES'}
+          </button>
+          <button
+            type="button"
+            className="growth-reset-btn"
+            onClick={() => {
+              onTogglePreviewMode(false);
+              onResetSimulation?.();
+            }}
+            disabled={isDisconnected || isResetting}
+          >
+            {isResetting ? '...' : 'RESET SIM'}
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}
