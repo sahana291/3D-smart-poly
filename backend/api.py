@@ -1,16 +1,29 @@
+import asyncio
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import hmac
+import ipaddress
+import logging
+import os
 from pathlib import Path
 import sys
+import threading
+import time
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from database import (
-    DB_NAME,
+    assert_production_database_configured,
+    close_db_pool,
     create_table,
+    get_db_backend,
     get_latest_sensor_reading,
     get_plant_growth,
     get_recent_sensor_readings,
@@ -18,37 +31,315 @@ from database import (
     reset_plant_growth,
 )
 from growth_simulator import FAN_ACTIVATION_DELAY_SECONDS, GROWTH_STAGES
+from simulation_runner import SIMULATION_INTERVAL_SECONDS, SimulationEngine
+
+logger = logging.getLogger("smartpoly.api")
+if not logger.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+SMARTPOLY_ENV = os.environ.get("SMARTPOLY_ENV", "development").strip().lower()
+IS_PRODUCTION = SMARTPOLY_ENV in ("prod", "production")
+ADMIN_TOKEN = os.environ.get("SMARTPOLY_ADMIN_TOKEN", "").strip()
+TRUST_PROXY = os.environ.get("SMARTPOLY_TRUST_PROXY", "false").strip().lower() == "true"
+ALLOW_HTTP_ORIGINS = os.environ.get("SMARTPOLY_ALLOW_HTTP_ORIGINS", "false").strip().lower() == "true"
+
+_SIM_ENV_SETTING = os.environ.get("SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR", "").strip().lower()
+BACKGROUND_SIMULATOR_ENABLED = (
+    _SIM_ENV_SETTING == "true" if _SIM_ENV_SETTING in ("true", "false") else IS_PRODUCTION
+)
+
+_SIMULATOR_LOOP_LOCK = threading.Lock()
+_SIMULATOR_ACTIVE = False
+
+MAX_REQUEST_BODY_BYTES = 4096
+READ_RATE_LIMIT_PER_MIN = max(30, int(os.environ.get("SMARTPOLY_READ_RATE_LIMIT", "240")))
+WRITE_RATE_LIMIT_PER_MIN = max(1, int(os.environ.get("SMARTPOLY_WRITE_RATE_LIMIT", "5")))
+AUTH_FAIL_LIMIT_PER_5MIN = 10
+AUTH_LOCKOUT_SECONDS = 300
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    create_table()
-    yield
-
-
-app = FastAPI(title="SMARTPOLY Digital Twin API", version="1.1.0", lifespan=lifespan)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+def _resolve_allowed_origins() -> list[str]:
+    dev_defaults = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
-    ],
-    allow_credentials=True,
+    ]
+    raw = os.environ.get("SMARTPOLY_ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return [] if IS_PRODUCTION else dev_defaults
+
+    origins: list[str] = []
+    for candidate in raw.split(","):
+        origin = candidate.strip().rstrip("/")
+        if not origin or origin == "*":
+            continue
+        if origin.startswith("https://"):
+            origins.append(origin)
+        elif (not IS_PRODUCTION or ALLOW_HTTP_ORIGINS) and origin.startswith("http://"):
+            origins.append(origin)
+    return origins
+
+
+class SlidingWindowLimiter:
+    """Thread-safe per-IP sliding-window rate limiter with bounded bucket pruning."""
+
+    def __init__(self, max_Tracked_ips: int = 4096):
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._lockouts: dict[str, float] = {}
+        self._max_ips = max_Tracked_ips
+
+    def _prune_unlocked(self, now: float, oldest_window: float = 300.0):
+        if len(self._buckets) > self._max_ips:
+            stale_keys = [
+                k for k, dq in self._buckets.items() if not dq or (now - dq[-1]) > oldest_window
+            ]
+            for k in stale_keys:
+                self._buckets.pop(k, None)
+        expired_locks = [k for k, until in self._lockouts.items() if now >= until]
+        for k in expired_locks:
+            self._lockouts.pop(k, None)
+
+    def check_hit(self, key: str, limit: int, window_seconds: float) -> tuple[bool, int]:
+        now = time.monotonic()
+        with self._lock:
+            self._prune_unlocked(now)
+            lock_until = self._lockouts.get(key)
+            if lock_until and now < lock_until:
+                return False, max(1, int(lock_until - now))
+
+            dq = self._buckets[key]
+            cutoff = now - window_seconds
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            if len(dq) >= limit:
+                retry_after = max(1, int(window_seconds - (now - dq[0])))
+                return False, retry_after
+            dq.append(now)
+            return True, 0
+
+    def record_auth_failure(self, ip: str) -> bool:
+        allowed, _ = self.check_hit(f"authfail:{ip}", AUTH_FAIL_LIMIT_PER_5MIN, AUTH_LOCKOUT_SECONDS)
+        if not allowed:
+            with self._lock:
+                self._lockouts[f"write:{ip}"] = time.monotonic() + AUTH_LOCKOUT_SECONDS
+        return allowed
+
+
+_rate_limiter = SlidingWindowLimiter()
+
+
+def _extract_client_ip(request: Request) -> str:
+    if TRUST_PROXY:
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        if forwarded_for:
+            first_hop = forwarded_for.split(",")[0].strip()
+            try:
+                return str(ipaddress.ip_address(first_hop))
+            except ValueError:
+                pass
+    return request.client.host if request.client else "unknown"
+
+
+def _is_loopback_ip(ip_str: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip_str).is_loopback
+    except ValueError:
+        return ip_str in ("localhost", "testclient")
+
+
+async def _background_simulator_loop(stop_event: asyncio.Event):
+    engine = SimulationEngine(source_label="sensor_simulator.py -> api.py (managed)")
+    try:
+        await asyncio.to_thread(engine.initialize_from_db)
+        logger.info("Managed background simulator started (interval=%.1fs).", SIMULATION_INTERVAL_SECONDS)
+        while not stop_event.is_set():
+            try:
+                await asyncio.to_thread(engine.step)
+            except Exception as exc:
+                logger.warning("Background simulator tick failed (%s); retrying.", type(exc).__name__)
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=SIMULATION_INTERVAL_SECONDS)
+            except asyncio.TimeoutError:
+                continue
+    except asyncio.CancelledError:
+        pass
+    finally:
+        logger.info("Managed background simulator stopped cleanly.")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _SIMULATOR_ACTIVE
+    assert_production_database_configured()
+    create_table()
+    if IS_PRODUCTION and len(ADMIN_TOKEN) < 24:
+        logger.warning(
+            "SMARTPOLY_ENV=production without a strong SMARTPOLY_ADMIN_TOKEN (>=24 chars). "
+            "Admin reset endpoint will remain disabled (fail-closed)."
+        )
+
+    stop_event = None
+    sim_task = None
+    started_here = False
+    if BACKGROUND_SIMULATOR_ENABLED:
+        with _SIMULATOR_LOOP_LOCK:
+            if not _SIMULATOR_ACTIVE:
+                _SIMULATOR_ACTIVE = True
+                started_here = True
+        if started_here:
+            stop_event = asyncio.Event()
+            sim_task = asyncio.create_task(_background_simulator_loop(stop_event))
+            _app.state.simulator_stop_event = stop_event
+            _app.state.simulator_task = sim_task
+        else:
+            logger.warning("Background simulator already active; skipping duplicate loop startup.")
+
+    try:
+        yield
+    finally:
+        if started_here:
+            if stop_event is not None:
+                stop_event.set()
+            if sim_task is not None:
+                try:
+                    await sim_task
+                except asyncio.CancelledError:
+                    pass
+            with _SIMULATOR_LOOP_LOCK:
+                _SIMULATOR_ACTIVE = False
+            _app.state.simulator_task = None
+            _app.state.simulator_stop_event = None
+        close_db_pool()
+
+
+app = FastAPI(
+    title="SMARTPOLY Digital Twin API",
+    version="1.2.0",
+    lifespan=lifespan,
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_resolve_allowed_origins(),
+    allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "X-Admin-Token"],
 )
 
 
-def _parse_sqlite_utc(ts_str: str | None) -> datetime | None:
-    if not ts_str:
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    client_ip = _extract_client_ip(request)
+    is_write = request.method not in ("GET", "HEAD", "OPTIONS")
+
+    # Enforce request size limit before reading body
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request payload too large."})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+
+    if is_write:
+        body = await request.body()
+        if len(body) > MAX_REQUEST_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "Request payload too large."})
+        allowed, retry_after = _rate_limiter.check_hit(f"write:{client_ip}", WRITE_RATE_LIMIT_PER_MIN, 60.0)
+    else:
+        allowed, retry_after = _rate_limiter.check_hit(f"read:{client_ip}", READ_RATE_LIMIT_PER_MIN, 60.0)
+
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+            content={"detail": "Rate limit exceeded. Please retry later."},
+        )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cache-Control"] = "no-store"
+
+    is_dev_docs = not IS_PRODUCTION and request.url.path in ("/docs", "/redoc", "/openapi.json")
+    if not is_dev_docs:
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    if IS_PRODUCTION:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+    return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(_request: Request, exc: StarletteHTTPException):
+    detail = exc.detail if isinstance(exc.detail, str) and exc.status_code < 500 else "Request could not be processed."
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_request: Request, _exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"detail": "Invalid request parameters."})
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, exc: Exception):
+    logger.error("Unhandled API error: %s", type(exc).__name__)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+
+
+def _reset_requires_auth() -> bool:
+    return IS_PRODUCTION or bool(ADMIN_TOKEN)
+
+
+async def require_admin_access(
+    request: Request,
+    x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
+):
+    client_ip = _extract_client_ip(request)
+
+    if IS_PRODUCTION:
+        if not ADMIN_TOKEN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Simulation reset is disabled in production.",
+            )
+    elif not ADMIN_TOKEN:
+        # Local development convenience: allow localhost callers when no admin token is set
+        if not _is_loopback_ip(client_ip):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin authentication required for non-local requests.",
+            )
+        return
+
+    provided = (x_admin_token or "").strip()
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), ADMIN_TOKEN.encode("utf-8")):
+        _rate_limiter.record_auth_failure(client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing admin credentials.",
+        )
+
+
+def _parse_utc(ts_value) -> datetime | None:
+    if ts_value is None:
+        return None
+    if isinstance(ts_value, datetime):
+        dt = ts_value if ts_value.tzinfo is not None else ts_value.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    if not isinstance(ts_value, str):
         return None
     try:
-        dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(ts_value.strip().replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
@@ -57,7 +348,7 @@ def _parse_sqlite_utc(ts_str: str | None) -> datetime | None:
 
 
 def _format_reading(row: dict, mode: str, data_source: str, fan_control_active: bool) -> dict:
-    ts_dt = _parse_sqlite_utc(row.get("timestamp"))
+    ts_dt = _parse_utc(row.get("timestamp"))
     return {
         "id": row["id"],
         "node_id": row["node_id"],
@@ -79,7 +370,7 @@ def _resolve_source_info(latest_row: dict | None, growth_row: dict | None):
     data_source = meta.get("data_source", {}).get("value", "sensor_simulator.py -> receiver.py")
 
     now_utc = datetime.now(timezone.utc)
-    ts_dt = _parse_sqlite_utc(latest_row.get("timestamp")) if latest_row else None
+    ts_dt = _parse_utc(latest_row.get("timestamp")) if latest_row else None
     age_seconds = round(max(0.0, (now_utc - ts_dt).total_seconds()), 2) if ts_dt else None
 
     if mode == "HARDWARE":
@@ -164,7 +455,8 @@ def read_system_status():
         "fan_status": latest["fan_status"] if latest else "OFF",
         "fan_control_active": fan_control_active,
         "age_seconds": age_seconds,
-        "database_path": str(DB_NAME),
+        "reset_requires_auth": _reset_requires_auth(),
+        "database_backend": get_db_backend(),
     }
 
 
@@ -176,7 +468,11 @@ def read_plant_growth():
     return _format_growth(growth)
 
 
-@app.post("/api/plant/growth/reset")
-def trigger_plant_growth_reset():
+@app.post("/api/plant/growth/reset", dependencies=[Depends(require_admin_access)])
+async def trigger_plant_growth_reset(request: Request):
+    # Reject unexpected body payloads cleanly
+    raw_body = await request.body()
+    if raw_body.strip():
+        raise HTTPException(status_code=400, detail="Unexpected request body for reset operation.")
     reset_state = reset_plant_growth()
     return _format_growth(reset_state)

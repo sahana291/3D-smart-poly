@@ -1,4 +1,5 @@
 import React from 'react';
+import AdminResetControl from './AdminResetControl';
 
 function formatNumber(value, decimals = 2) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '--';
@@ -25,6 +26,9 @@ export default function SensorTelemetryPanel({
   plantGrowth,
   fanStatus,
   isResetting,
+  resetRequiresAuth,
+  resetError,
+  onClearResetError,
   onResetSimulation,
 }) {
   const isDisconnected = connectionState === 'disconnected';
@@ -144,14 +148,14 @@ export default function SensorTelemetryPanel({
                 : `AGE ${formatDuration(plantGrowth.simulation_age_seconds)} · MATURE`
               : 'AGE --:--'}
           </span>
-          <button
-            type="button"
-            className="growth-reset-btn"
-            onClick={onResetSimulation}
-            disabled={isDisconnected || isResetting}
-          >
-            {isResetting ? '...' : 'RESET SIM'}
-          </button>
+          <AdminResetControl
+            disabled={isDisconnected}
+            isResetting={isResetting}
+            resetRequiresAuth={resetRequiresAuth}
+            resetError={resetError}
+            onClearResetError={onClearResetError}
+            onResetSimulation={onResetSimulation}
+          />
         </div>
       </div>
     </aside>

@@ -350,6 +350,38 @@ button {
   cursor: not-allowed;
 }
 
+.admin-reset-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.admin-reset-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-token-input {
+  width: 96px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 2px 5px;
+  border: 1px solid #d9d9cf;
+  border-radius: 2px;
+  background-color: var(--panel-bg);
+  color: #242923;
+}
+
+.admin-reset-error {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 600;
+  color: #b43c3c;
+  letter-spacing: 0.04em;
+}
+
 .controls-bottom-left {
   position: absolute;
   bottom: 24px;

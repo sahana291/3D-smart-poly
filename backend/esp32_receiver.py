@@ -1,49 +1,68 @@
-import serial
 import json
-import time
+import os
 from pathlib import Path
 import sys
+import time
+
+import serial
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from database import create_table, insert_sensor_data, set_system_metadata
 
-# Change COM port according to your ESP32
-SERIAL_PORT = "COM3"
-BAUD_RATE = 115200
+SERIAL_PORT = os.environ.get("SMARTPOLY_SERIAL_PORT", "COM3")
+try:
+    BAUD_RATE = int(os.environ.get("SMARTPOLY_BAUD_RATE", "115200"))
+except ValueError:
+    BAUD_RATE = 115200
+
+MAX_SERIAL_LINE_BYTES = 1024
 
 create_table()
 
 print("SmartPoly ESP32 Receiver Started!")
 
+esp32 = None
 try:
     esp32 = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=2)
     time.sleep(2)
     set_system_metadata("HARDWARE", f"esp32_receiver.py ({SERIAL_PORT})")
 
     while True:
-        line = esp32.readline().decode("utf-8").strip()
+        raw_bytes = esp32.readline(MAX_SERIAL_LINE_BYTES + 1)
+        if not raw_bytes:
+            continue
 
-        if line:
-            try:
-                data = json.loads(line)
+        if len(raw_bytes) > MAX_SERIAL_LINE_BYTES:
+            print("Rejected oversized serial payload.")
+            continue
 
-                if "temperature" in data:
-                    data.setdefault("fan_status", "OFF")
-                    insert_sensor_data(data)
-                    set_system_metadata("HARDWARE", f"esp32_receiver.py ({SERIAL_PORT})")
+        line = raw_bytes.decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
 
-                    print("Received:", data)
+        try:
+            data = json.loads(line)
+            if not isinstance(data, dict):
+                print("Rejected non-object serial payload.")
+                continue
 
-            except json.JSONDecodeError:
-                print("Invalid sensor data:", line)
+            data.setdefault("node_id", "ESP32_01")
+            data.setdefault("fan_status", "OFF")
 
-except serial.SerialException as e:
-    print("Serial connection error:", e)
+            insert_sensor_data(data, strict_fields=True)
+            set_system_metadata("HARDWARE", f"esp32_receiver.py ({SERIAL_PORT})")
+            print("Received valid hardware reading from", data["node_id"])
+
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            print("Rejected invalid sensor payload:", exc)
+
+except serial.SerialException:
+    print(f"Serial connection unavailable on configured port ({SERIAL_PORT}).")
 
 except KeyboardInterrupt:
     print("Receiver stopped.")
 
 finally:
-    if 'esp32' in locals() and esp32.is_open:
+    if esp32 is not None and esp32.is_open:
         esp32.close()

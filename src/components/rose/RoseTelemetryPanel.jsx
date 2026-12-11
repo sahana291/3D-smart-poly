@@ -1,4 +1,5 @@
 import React from 'react';
+import AdminResetControl from '../AdminResetControl';
 
 function formatNumber(value, decimals = 2) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '--';
@@ -28,6 +29,9 @@ export default function RoseTelemetryPanel({
   onTogglePreviewMode,
   onScrubProgress,
   isResetting,
+  resetRequiresAuth,
+  resetError,
+  onClearResetError,
   onResetSimulation,
 }) {
   const isDisconnected = connectionState === 'disconnected';
@@ -154,17 +158,15 @@ export default function RoseTelemetryPanel({
           >
             {isPreviewMode ? 'SYNC LIVE' : 'PREVIEW STAGES'}
           </button>
-          <button
-            type="button"
-            className="growth-reset-btn"
-            onClick={() => {
-              onTogglePreviewMode(false);
-              onResetSimulation?.();
-            }}
-            disabled={isDisconnected || isResetting}
-          >
-            {isResetting ? '...' : 'RESET SIM'}
-          </button>
+          <AdminResetControl
+            disabled={isDisconnected}
+            isResetting={isResetting}
+            resetRequiresAuth={resetRequiresAuth}
+            resetError={resetError}
+            onClearResetError={onClearResetError}
+            onBeforeReset={() => onTogglePreviewMode(false)}
+            onResetSimulation={onResetSimulation}
+          />
         </div>
       </div>
     </aside>

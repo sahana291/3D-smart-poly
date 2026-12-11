@@ -1,0 +1,36 @@
+# Render Blueprint for SMARTPOLY FastAPI + Managed Simulator Web Service
+# Frontend: Cloudflare Pages
+# Database: Supabase PostgreSQL (configured via server-side DATABASE_URL secret)
+
+services:
+  - type: web
+    name: smartpoly-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Single worker avoids duplicate background simulator loops and shares in-memory rate limits
+    startCommand: uvicorn backend.api:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/system/status
+    envVars:
+      - key: SMARTPOLY_ENV
+        value: production
+      - key: SMARTPOLY_TRUST_PROXY
+        value: "true"
+      - key: SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR
+        value: "true"
+      - key: SMARTPOLY_MAX_SENSOR_ROWS
+        value: "10000"
+      - key: SMARTPOLY_RETENTION_HOURS
+        value: "168"
+      - key: SMARTPOLY_DB_POOL_MAX
+        value: "5"
+      - key: SMARTPOLY_READ_RATE_LIMIT
+        value: "240"
+      - key: SMARTPOLY_WRITE_RATE_LIMIT
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: SMARTPOLY_ALLOWED_ORIGINS
+        sync: false
+      - key: SMARTPOLY_ADMIN_TOKEN
+        sync: false

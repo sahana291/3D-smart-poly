@@ -17,14 +17,17 @@ venv/
 
 # Database
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 *.sqlite
 *.sqlite3
+backups/
 
-# Streamlit secrets
+# Streamlit secrets and local credentials
 .streamlit/secrets.toml
+.streamlit/credentials.toml
 
 # System files
 .DS_Store
 Thumbs.db
-.streamlit/credentials.toml
-.streamlit/secrets.toml

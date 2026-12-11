@@ -255,6 +255,9 @@ export default function RoseGreenhouse3D({ telemetry }) {
     plantGrowth,
     fanStatus,
     isResetting,
+    resetRequiresAuth,
+    resetError,
+    clearResetError,
     resetSimulation,
   } = telemetry;
 
@@ -363,6 +366,9 @@ export default function RoseGreenhouse3D({ telemetry }) {
         onTogglePreviewMode={setIsPreviewMode}
         onScrubProgress={setPreviewProgress01}
         isResetting={isResetting}
+        resetRequiresAuth={resetRequiresAuth}
+        resetError={resetError}
+        onClearResetError={clearResetError}
         onResetSimulation={resetSimulation}
       />
 

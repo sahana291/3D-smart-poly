@@ -6,12 +6,15 @@ const REQUEST_TIMEOUT_MS = 1800;
 function getApiBase() {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (typeof configured === 'string' && configured.trim().length > 0) {
-    return configured.replace(/\/+$/, '');
+    const trimmed = configured.trim().replace(/\/+$/, '');
+    // Reject plaintext remote HTTP API targets in production builds
+    if (import.meta.env.PROD && /^http:\/\//i.test(trimmed)) {
+      return '';
+    }
+    return trimmed;
   }
-  if (import.meta.env.DEV) {
-    return '';
-  }
-  return 'http://127.0.0.1:8000';
+  // Use same-origin relative `/api/*` via Vite dev proxy or production HTTPS reverse proxy
+  return '';
 }
 
 export function useSensorTelemetry() {
@@ -22,8 +25,13 @@ export function useSensorTelemetry() {
   const [plantGrowth, setPlantGrowth] = useState(null);
   const [errorReason, setErrorReason] = useState('');
   const [isResetting, setIsResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   const apiBaseRef = useRef(getApiBase());
+
+  const clearResetError = useCallback(() => {
+    setResetError('');
+  }, []);
 
   const fetchAll = useCallback(async () => {
     const apiBase = apiBaseRef.current;
@@ -113,25 +121,50 @@ export function useSensorTelemetry() {
     };
   }, [fetchAll]);
 
-  const resetSimulation = useCallback(async () => {
-    const apiBase = apiBaseRef.current;
-    setIsResetting(true);
-    try {
-      const res = await fetch(`${apiBase}/api/plant/growth/reset`, {
-        method: 'POST',
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const resetJson = await res.json();
-        setPlantGrowth(resetJson);
-        await fetchAll();
+  const resetSimulation = useCallback(
+    async (adminToken = '') => {
+      const apiBase = apiBaseRef.current;
+      setIsResetting(true);
+      setResetError('');
+      try {
+        const headers = {};
+        if (typeof adminToken === 'string' && adminToken.trim().length > 0) {
+          headers['X-Admin-Token'] = adminToken.trim();
+        }
+        const res = await fetch(`${apiBase}/api/plant/growth/reset`, {
+          method: 'POST',
+          headers,
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const resetJson = await res.json();
+          setPlantGrowth(resetJson);
+          await fetchAll();
+          return { ok: true };
+        }
+        if (res.status === 401) {
+          setResetError('INVALID ADMIN TOKEN');
+          return { ok: false, status: 401 };
+        }
+        if (res.status === 403) {
+          setResetError('ADMIN RESET DISABLED');
+          return { ok: false, status: 403 };
+        }
+        if (res.status === 429) {
+          setResetError('RATE LIMITED · RETRY LATER');
+          return { ok: false, status: 429 };
+        }
+        setResetError('RESET FAILED');
+        return { ok: false, status: res.status };
+      } catch {
+        setResetError('BACKEND UNREACHABLE');
+        return { ok: false, status: 0 };
+      } finally {
+        setIsResetting(false);
       }
-    } catch {
-      // Handled by next polling cycle if unreachable
-    } finally {
-      setIsResetting(false);
-    }
-  }, [fetchAll]);
+    },
+    [fetchAll]
+  );
 
   const fanStatus =
     connectionState === 'connected' && sensorData?.fan_status === 'ON' ? 'ON' : 'OFF';
@@ -140,6 +173,11 @@ export function useSensorTelemetry() {
     connectionState === 'connected' && typeof plantGrowth?.scale_factor === 'number'
       ? plantGrowth.scale_factor
       : 0.18;
+
+  const resetRequiresAuth =
+    typeof systemStatus?.reset_requires_auth === 'boolean'
+      ? systemStatus.reset_requires_auth
+      : Boolean(import.meta.env.PROD);
 
   return {
     connectionState,
@@ -151,6 +189,9 @@ export function useSensorTelemetry() {
     growthScale,
     errorReason,
     isResetting,
+    resetRequiresAuth,
+    resetError,
+    clearResetError,
     resetSimulation,
   };
 }
