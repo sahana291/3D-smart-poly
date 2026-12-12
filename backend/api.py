@@ -20,14 +20,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from database import (
+    PoolError,
     assert_production_database_configured,
     close_db_pool,
     create_table,
     get_db_backend,
-    get_latest_sensor_reading,
     get_plant_growth,
-    get_recent_sensor_readings,
     get_system_metadata,
+    get_telemetry_snapshot,
     reset_plant_growth,
 )
 from growth_simulator import FAN_ACTIVATION_DELAY_SECONDS, GROWTH_STAGES
@@ -290,6 +290,12 @@ async def validation_exception_handler(_request: Request, _exc: RequestValidatio
     return JSONResponse(status_code=422, content={"detail": "Invalid request parameters."})
 
 
+@app.exception_handler(PoolError)
+async def pool_exhausted_handler(_request: Request, _exc: PoolError):
+    logger.warning("Returning HTTP 503 due to exhausted database connection pool.")
+    return JSONResponse(status_code=503, content={"detail": "Database temporarily busy. Please retry."})
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_request: Request, exc: Exception):
     logger.error("Unhandled API error: %s", type(exc).__name__)
@@ -364,8 +370,9 @@ def _format_reading(row: dict, mode: str, data_source: str, fan_control_active: 
     }
 
 
-def _resolve_source_info(latest_row: dict | None, growth_row: dict | None):
-    meta = get_system_metadata()
+def _resolve_source_info(latest_row: dict | None, growth_row: dict | None, meta: dict | None = None):
+    if meta is None:
+        meta = get_system_metadata()
     mode = meta.get("mode", {}).get("value", "SIMULATION")
     data_source = meta.get("data_source", {}).get("value", "sensor_simulator.py -> receiver.py")
 
@@ -418,20 +425,24 @@ def _format_growth(row: dict) -> dict:
 
 @app.get("/api/sensors/latest")
 def read_latest_sensor():
-    latest = get_latest_sensor_reading()
+    snap = get_telemetry_snapshot(history_limit=0)
+    latest = snap["latest"]
     if not latest:
         raise HTTPException(status_code=503, detail="No sensor readings available in database yet.")
-    growth = get_plant_growth()
-    mode, data_source, _, _, _, fan_control_active = _resolve_source_info(latest, growth)
+    mode, data_source, _, _, _, fan_control_active = _resolve_source_info(
+        latest, snap["growth"], meta=snap["meta"]
+    )
     return _format_reading(latest, mode, data_source, fan_control_active)
 
 
 @app.get("/api/sensors/history")
 def read_sensor_history(limit: int = Query(default=50, ge=1, le=500)):
-    rows = get_recent_sensor_readings(limit=limit)
-    latest = rows[0] if rows else None
-    growth = get_plant_growth()
-    mode, data_source, _, _, _, fan_control_active = _resolve_source_info(latest, growth)
+    snap = get_telemetry_snapshot(history_limit=limit)
+    rows = snap["readings"]
+    latest = snap["latest"]
+    mode, data_source, _, _, _, fan_control_active = _resolve_source_info(
+        latest, snap["growth"], meta=snap["meta"]
+    )
     return {
         "count": len(rows),
         "mode": mode,
@@ -442,10 +453,10 @@ def read_sensor_history(limit: int = Query(default=50, ge=1, le=500)):
 
 @app.get("/api/system/status")
 def read_system_status():
-    latest = get_latest_sensor_reading()
-    growth = get_plant_growth()
+    snap = get_telemetry_snapshot(history_limit=0)
+    latest = snap["latest"]
     mode, data_source, simulation_status, ts_dt, age_seconds, fan_control_active = _resolve_source_info(
-        latest, growth
+        latest, snap["growth"], meta=snap["meta"]
     )
     return {
         "simulation_status": simulation_status,

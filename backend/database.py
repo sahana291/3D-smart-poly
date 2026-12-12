@@ -2,24 +2,33 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import logging
 import math
 import os
 from pathlib import Path
 import re
 import sqlite3
 import threading
+import time
 from urllib.parse import parse_qs, quote, urlsplit
 
 try:
     import psycopg2
     from psycopg2.extras import RealDictCursor
-    from psycopg2.pool import ThreadedConnectionPool
+    from psycopg2.pool import PoolError, ThreadedConnectionPool
 except ImportError:  # Allows SQLite-only local usage even if psycopg2 is absent
     psycopg2 = None
     RealDictCursor = None
     ThreadedConnectionPool = None
 
+    class PoolError(Exception):
+        pass
+
 from growth_simulator import compute_growth_state
+
+logger = logging.getLogger("smartpoly.db")
+if not logger.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_NAME = Path(os.environ.get("SMARTPOLY_DB_PATH", str(BASE_DIR / "smartpoly.db"))).expanduser().resolve()
@@ -30,8 +39,12 @@ SENSOR_ALLOWED_KEYS = frozenset(
 )
 
 _POOL_LOCK = threading.Lock()
+_CHECKOUT_COND = threading.Condition(_POOL_LOCK)
+_ACTIVE_CHECKOUTS = 0
 _PG_POOL = None
 _PG_POOL_DSN = None
+_PG_SEMAPHORE = None
+_PG_POOL_MAXCONN = 5
 
 
 _PERCENT_ENCODED_RE = re.compile(r"^(?:[A-Za-z0-9\-._~]|%[0-9A-Fa-f]{2})*$")
@@ -175,8 +188,27 @@ def _resolve_pg_sslmode(dsn: str) -> str | None:
     return "require"
 
 
+def _pool_config() -> tuple[int, int, float]:
+    maxconn = max(2, min(20, int(os.environ.get("SMARTPOLY_DB_POOL_MAX", "5"))))
+    minconn = max(1, min(maxconn, int(os.environ.get("SMARTPOLY_DB_POOL_MIN", "1"))))
+    wait_timeout = max(0.2, min(30.0, float(os.environ.get("SMARTPOLY_DB_POOL_TIMEOUT", "5.0"))))
+    return minconn, maxconn, wait_timeout
+
+
+def _ensure_pg_gate(pool) -> tuple[threading.Semaphore, int]:
+    """Ensures a concurrency semaphore matching the active pool's maxconn exists."""
+    global _PG_SEMAPHORE, _PG_POOL_MAXCONN
+    with _POOL_LOCK:
+        _, cfg_max, _ = _pool_config()
+        pool_max = int(getattr(pool, "maxconn", cfg_max) or cfg_max)
+        if _PG_SEMAPHORE is None or _PG_POOL_MAXCONN != pool_max:
+            _PG_POOL_MAXCONN = max(1, pool_max)
+            _PG_SEMAPHORE = threading.Semaphore(_PG_POOL_MAXCONN)
+        return _PG_SEMAPHORE, _PG_POOL_MAXCONN
+
+
 def _get_pg_pool():
-    global _PG_POOL, _PG_POOL_DSN
+    global _PG_POOL, _PG_POOL_DSN, _PG_SEMAPHORE, _PG_POOL_MAXCONN
     dsn = _get_database_url()
     if not dsn.startswith("postgresql://"):
         raise RuntimeError("DATABASE_URL is not configured for PostgreSQL.")
@@ -188,12 +220,15 @@ def _get_pg_pool():
             return _PG_POOL
 
         if _PG_POOL is not None:
-            _PG_POOL.closeall()
+            try:
+                _PG_POOL.closeall()
+            except Exception:
+                pass
             _PG_POOL = None
 
-        maxconn = max(2, min(20, int(os.environ.get("SMARTPOLY_DB_POOL_MAX", "5"))))
+        minconn, maxconn, _ = _pool_config()
         kwargs = {
-            "minconn": 1,
+            "minconn": minconn,
             "maxconn": maxconn,
             "dsn": dsn,
             "connect_timeout": 5,
@@ -208,17 +243,34 @@ def _get_pg_pool():
 
         _PG_POOL = ThreadedConnectionPool(**kwargs)
         _PG_POOL_DSN = dsn
+        _PG_POOL_MAXCONN = maxconn
+        _PG_SEMAPHORE = threading.Semaphore(maxconn)
         return _PG_POOL
 
 
-def close_db_pool():
-    """Closes the PostgreSQL connection pool cleanly on application shutdown."""
-    global _PG_POOL, _PG_POOL_DSN
-    with _POOL_LOCK:
+def close_db_pool(wait_seconds: float = 5.0):
+    """Waits briefly for active checkouts, then closes the PostgreSQL connection pool cleanly."""
+    global _PG_POOL, _PG_POOL_DSN, _PG_SEMAPHORE
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    with _CHECKOUT_COND:
+        while _ACTIVE_CHECKOUTS > 0:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning(
+                    "Closing database pool with %d active checkout(s) still in flight.",
+                    _ACTIVE_CHECKOUTS,
+                )
+                break
+            _CHECKOUT_COND.wait(timeout=remaining)
+
         if _PG_POOL is not None:
-            _PG_POOL.closeall()
+            try:
+                _PG_POOL.closeall()
+            except Exception as exc:
+                logger.warning("Ignored pool shutdown error (%s).", type(exc).__name__)
             _PG_POOL = None
             _PG_POOL_DSN = None
+            _PG_SEMAPHORE = None
 
 
 def _ensure_db_parent():
@@ -241,45 +293,131 @@ def get_connection():
     return conn
 
 
+def _safe_pg_return(pool, conn, close_conn: bool):
+    """Returns or closes a PostgreSQL connection safely without raising during pool teardown."""
+    try:
+        pool.putconn(conn, close=close_conn)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _should_discard_pg_conn(conn, exc: BaseException | None) -> bool:
+    if getattr(conn, "closed", 0):
+        return True
+    if exc is not None and psycopg2 is not None:
+        conn_errors = tuple(
+            err for err in (getattr(psycopg2, "OperationalError", None), getattr(psycopg2, "InterfaceError", None)) if err
+        )
+        if conn_errors and isinstance(exc, conn_errors):
+            return True
+    return False
+
+
 @contextmanager
 def db_cursor(commit: bool = False):
-    """Context-managed cursor that safely handles commits, rollbacks, and pool return."""
+    """Context-managed cursor that bounds pool concurrency, cleans transactions, and prevents leaks."""
+    global _ACTIVE_CHECKOUTS
     assert_production_database_configured()
     use_pg = is_postgres_backend()
-    pool = _get_pg_pool() if use_pg else None
-    conn = pool.getconn() if use_pg else get_connection()
 
-    if use_pg and getattr(conn, "closed", 0):
-        pool.putconn(conn, close=True)
-        conn = pool.getconn()
+    if not use_pg:
+        conn = get_connection()
+        cursor = None
+        try:
+            cursor = conn.cursor()
+            yield conn, cursor
+            if commit:
+                conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            if cursor is not None:
+                try:
+                    cursor.close()
+                except Exception:
+                    pass
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return
 
-    cursor = conn.cursor(cursor_factory=RealDictCursor) if use_pg else conn.cursor()
+    pool = _get_pg_pool()
+    sem, maxconn = _ensure_pg_gate(pool)
+    _, _, wait_timeout = _pool_config()
+
+    if not sem.acquire(timeout=wait_timeout):
+        with _POOL_LOCK:
+            active_now = _ACTIVE_CHECKOUTS
+        logger.warning(
+            "PostgreSQL connection pool exhausted (maxconn=%d, active=%d, wait_timeout=%.1fs).",
+            maxconn,
+            active_now,
+            wait_timeout,
+        )
+        raise PoolError("connection pool exhausted")
+
+    conn = None
+    cursor = None
+    discard_conn = False
     try:
+        with _CHECKOUT_COND:
+            _ACTIVE_CHECKOUTS += 1
+
+        try:
+            conn = pool.getconn()
+        except PoolError:
+            with _POOL_LOCK:
+                active_now = _ACTIVE_CHECKOUTS
+            logger.warning(
+                "PostgreSQL pool.getconn() exhausted (maxconn=%d, active=%d).",
+                maxconn,
+                active_now,
+            )
+            raise
+
+        if getattr(conn, "closed", 0):
+            _safe_pg_return(pool, conn, close_conn=True)
+            conn = None
+            conn = pool.getconn()
+
+        cursor = conn.cursor(cursor_factory=RealDictCursor)
         yield conn, cursor
         if commit:
             conn.commit()
-    except Exception:
-        try:
+        else:
+            # Clear read transaction cleanly so pooled sessions never stay 'idle in transaction'
             conn.rollback()
-        except Exception:
-            pass
-        if use_pg:
-            # Discard potentially broken pooled connection after an unexpected error
-            try:
-                cursor.close()
-            finally:
-                pool.putconn(conn, close=True)
-            conn = None
-        raise
-    finally:
+    except Exception as exc:
         if conn is not None:
             try:
+                conn.rollback()
+            except Exception:
+                discard_conn = True
+            if _should_discard_pg_conn(conn, exc):
+                discard_conn = True
+        raise
+    finally:
+        if cursor is not None:
+            try:
                 cursor.close()
-            finally:
-                if use_pg:
-                    pool.putconn(conn)
-                else:
-                    conn.close()
+            except Exception:
+                discard_conn = True
+        if conn is not None:
+            if getattr(conn, "closed", 0):
+                discard_conn = True
+            _safe_pg_return(pool, conn, close_conn=discard_conn)
+        with _CHECKOUT_COND:
+            _ACTIVE_CHECKOUTS = max(0, _ACTIVE_CHECKOUTS - 1)
+            _CHECKOUT_COND.notify_all()
+        sem.release()
 
 
 def _parse_utc_datetime(value) -> datetime | None:
@@ -563,27 +701,82 @@ def create_table():
     print("SmartPoly database created successfully!")
 
 
-def set_system_metadata(mode: str, data_source: str):
-    pg = is_postgres_backend()
-    sql = (
+def _growth_update_sql(pg: bool) -> str:
+    if pg:
+        return """
+        UPDATE plant_growth
+        SET plant_type = %s, current_stage = %s, stage_number = %s,
+            growth_percentage = %s, simulated_height_cm = %s, scale_factor = %s,
+            simulation_age_seconds = %s, simulation_start_timestamp = %s,
+            last_growth_update = %s, next_growth_update = %s,
+            data_source = %s, is_measured = %s
+        WHERE id = 1
         """
+    return """
+        UPDATE plant_growth
+        SET plant_type = ?, current_stage = ?, stage_number = ?,
+            growth_percentage = ?, simulated_height_cm = ?, scale_factor = ?,
+            simulation_age_seconds = ?, simulation_start_timestamp = ?,
+            last_growth_update = ?, next_growth_update = ?,
+            data_source = ?, is_measured = ?
+        WHERE id = 1
+        """
+
+
+def _growth_update_params(state: dict, pg: bool) -> tuple:
+    is_measured_val = bool(state.get("is_measured")) if pg else (1 if state.get("is_measured") else 0)
+    return (
+        state["plant_type"],
+        state["current_stage"],
+        state["stage_number"],
+        state["growth_percentage"],
+        state["simulated_height_cm"],
+        state["scale_factor"],
+        state["simulation_age_seconds"],
+        state["simulation_start_timestamp"],
+        state["last_growth_update"],
+        state["next_growth_update"],
+        state["data_source"],
+        is_measured_val,
+    )
+
+
+def _sensor_insert_sql(pg: bool) -> str:
+    if pg:
+        return """
+        INSERT INTO sensor_readings
+        (node_id, temperature, humidity, light, soil_moisture, fan_status)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """
+    return """
+        INSERT INTO sensor_readings
+        (node_id, temperature, humidity, light, soil_moisture, fan_status)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """
+
+
+def _status_upsert_sql(pg: bool) -> str:
+    if pg:
+        return """
         INSERT INTO system_status (key, value, updated_at)
         VALUES (%s, %s, NOW())
         ON CONFLICT (key) DO UPDATE SET
             value = EXCLUDED.value,
             updated_at = NOW()
         """
-        if pg
-        else """
+    return """
         INSERT INTO system_status (key, value, updated_at)
         VALUES (?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(key) DO UPDATE SET
             value = excluded.value,
             updated_at = CURRENT_TIMESTAMP
         """
-    )
+
+
+def set_system_metadata(mode: str, data_source: str):
+    pg = is_postgres_backend()
     with db_cursor(commit=True) as (_conn, cursor):
-        cursor.executemany(sql, [("mode", mode), ("data_source", data_source)])
+        cursor.executemany(_status_upsert_sql(pg), [("mode", mode), ("data_source", data_source)])
 
 
 def get_system_metadata():
@@ -610,60 +803,8 @@ def get_plant_growth():
 
 def save_plant_growth(state: dict):
     pg = is_postgres_backend()
-    sql = (
-        """
-        UPDATE plant_growth
-        SET plant_type = %s,
-            current_stage = %s,
-            stage_number = %s,
-            growth_percentage = %s,
-            simulated_height_cm = %s,
-            scale_factor = %s,
-            simulation_age_seconds = %s,
-            simulation_start_timestamp = %s,
-            last_growth_update = %s,
-            next_growth_update = %s,
-            data_source = %s,
-            is_measured = %s
-        WHERE id = 1
-        """
-        if pg
-        else """
-        UPDATE plant_growth
-        SET plant_type = ?,
-            current_stage = ?,
-            stage_number = ?,
-            growth_percentage = ?,
-            simulated_height_cm = ?,
-            scale_factor = ?,
-            simulation_age_seconds = ?,
-            simulation_start_timestamp = ?,
-            last_growth_update = ?,
-            next_growth_update = ?,
-            data_source = ?,
-            is_measured = ?
-        WHERE id = 1
-        """
-    )
-    is_measured_val = bool(state.get("is_measured")) if pg else (1 if state.get("is_measured") else 0)
     with db_cursor(commit=True) as (_conn, cursor):
-        cursor.execute(
-            sql,
-            (
-                state["plant_type"],
-                state["current_stage"],
-                state["stage_number"],
-                state["growth_percentage"],
-                state["simulated_height_cm"],
-                state["scale_factor"],
-                state["simulation_age_seconds"],
-                state["simulation_start_timestamp"],
-                state["last_growth_update"],
-                state["next_growth_update"],
-                state["data_source"],
-                is_measured_val,
-            ),
-        )
+        cursor.execute(_growth_update_sql(pg), _growth_update_params(state, pg))
 
 
 def reset_plant_growth():
@@ -761,22 +902,9 @@ def reset_plant_growth():
 def insert_sensor_data(data, strict_fields: bool = False):
     clean = validate_sensor_payload(data, strict_fields=strict_fields)
     pg = is_postgres_backend()
-    sql = (
-        """
-        INSERT INTO sensor_readings
-        (node_id, temperature, humidity, light, soil_moisture, fan_status)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        """
-        if pg
-        else """
-        INSERT INTO sensor_readings
-        (node_id, temperature, humidity, light, soil_moisture, fan_status)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """
-    )
     with db_cursor(commit=True) as (_conn, cursor):
         cursor.execute(
-            sql,
+            _sensor_insert_sql(pg),
             (
                 clean["node_id"],
                 clean["temperature"],
@@ -786,6 +914,26 @@ def insert_sensor_data(data, strict_fields: bool = False):
                 clean["fan_status"],
             ),
         )
+
+
+def persist_simulation_tick(growth_state: dict, sensor_data: dict, mode: str, data_source: str):
+    """Persists plant growth, sensor reading, and metadata in ONE atomic pooled transaction."""
+    clean = validate_sensor_payload(sensor_data, strict_fields=False)
+    pg = is_postgres_backend()
+    with db_cursor(commit=True) as (_conn, cursor):
+        cursor.execute(_growth_update_sql(pg), _growth_update_params(growth_state, pg))
+        cursor.execute(
+            _sensor_insert_sql(pg),
+            (
+                clean["node_id"],
+                clean["temperature"],
+                clean["humidity"],
+                clean["light"],
+                clean["soil_moisture"],
+                clean["fan_status"],
+            ),
+        )
+        cursor.executemany(_status_upsert_sql(pg), [("mode", mode), ("data_source", data_source)])
 
 
 def get_sensor_data():
@@ -828,6 +976,63 @@ def get_recent_sensor_readings(limit: int = 50):
         cursor.execute(sql, (safe_limit,))
         rows = cursor.fetchall()
     return [_normalize_sensor_row(r) for r in rows]
+
+
+def get_telemetry_snapshot(history_limit: int = 0) -> dict:
+    """Fetches latest reading, plant growth, metadata, and optional history using ONE connection."""
+    pg = is_postgres_backend()
+    safe_limit = max(0, min(int(history_limit), 500))
+    history_sql = (
+        """
+        SELECT id, node_id, temperature, humidity, light, soil_moisture, fan_status, timestamp
+        FROM sensor_readings
+        ORDER BY id DESC
+        LIMIT %s
+        """
+        if pg
+        else """
+        SELECT id, node_id, temperature, humidity, light, soil_moisture, fan_status, timestamp
+        FROM sensor_readings
+        ORDER BY id DESC
+        LIMIT ?
+        """
+    )
+
+    with db_cursor(commit=False) as (_conn, cursor):
+        if safe_limit > 0:
+            cursor.execute(history_sql, (safe_limit,))
+            readings = [_normalize_sensor_row(r) for r in cursor.fetchall()]
+            latest = readings[0] if readings else None
+        else:
+            cursor.execute("""
+                SELECT id, node_id, temperature, humidity, light, soil_moisture, fan_status, timestamp
+                FROM sensor_readings
+                ORDER BY id DESC
+                LIMIT 1
+            """)
+            latest_row = cursor.fetchone()
+            latest = _normalize_sensor_row(latest_row) if latest_row else None
+            readings = []
+
+        cursor.execute("SELECT * FROM plant_growth WHERE id = 1")
+        growth_row = cursor.fetchone()
+        growth = _normalize_growth_row(growth_row) if growth_row else None
+
+        cursor.execute("SELECT key, value, updated_at FROM system_status")
+        meta = {
+            row["key"]: {
+                "value": row["value"],
+                "updated_at": _normalize_ts_iso(row["updated_at"]),
+            }
+            for row in cursor.fetchall()
+        }
+
+    return {
+        "latest": latest,
+        "readings": readings,
+        "growth": growth,
+        "meta": meta,
+    }
 
 
 def prune_sensor_history(

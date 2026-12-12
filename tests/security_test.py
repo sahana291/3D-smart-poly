@@ -1,9 +1,12 @@
 """Automated security & dual-database verification suite for SMARTPOLY."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import importlib
+import io
 import json
+import logging
 import os
 from pathlib import Path
 import posixpath
@@ -194,6 +197,9 @@ def load_fresh_api(env_overrides: dict[str, str]):
         "SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR",
         "SMARTPOLY_MAX_SENSOR_ROWS",
         "SMARTPOLY_RETENTION_HOURS",
+        "SMARTPOLY_DB_POOL_MIN",
+        "SMARTPOLY_DB_POOL_MAX",
+        "SMARTPOLY_DB_POOL_TIMEOUT",
     ]:
         os.environ.pop(key, None)
     os.environ.update(env_overrides)
@@ -213,93 +219,102 @@ def load_fresh_api(env_overrides: dict[str, str]):
 
 
 class _FakePGCursor:
-    def __init__(self, state: dict):
+    def __init__(self, state: dict, lock: threading.Lock, pool=None, delay_s: float = 0.0):
         self.state = state
+        self._lock = lock
+        self._pool = pool
+        self._delay_s = delay_s
         self.rowcount = 0
         self._last_rows = []
         self.executed = []
+        self.is_closed = False
 
     def execute(self, sql, params=None):
+        assert not self.is_closed, "Cannot execute on closed cursor"
         assert "?" not in sql, f"Postgres SQL must use %s placeholders, found '?': {sql}"
+        if self._delay_s > 0:
+            time.sleep(self._delay_s)
         self.executed.append((sql, params))
         norm = " ".join(sql.strip().lower().split())
         self._last_rows = []
         self.rowcount = 0
 
-        if norm.startswith("select id from plant_growth"):
-            self._last_rows = [{"id": 1}] if self.state["growth"] else []
-        elif norm.startswith("insert into plant_growth"):
-            now_dt = datetime.now(timezone.utc)
-            self.state["growth"] = {
-                "id": 1,
-                "plant_type": "Tulsi",
-                "current_stage": "SEEDLING",
-                "stage_number": 1,
-                "growth_percentage": 0.0,
-                "simulated_height_cm": 2.5,
-                "scale_factor": 0.18,
-                "simulation_age_seconds": 0.0,
-                "simulation_start_timestamp": now_dt,
-                "last_growth_update": now_dt,
-                "next_growth_update": now_dt,
-                "reset_counter": int(params[-2]) if params and len(params) >= 2 and isinstance(params[-2], int) else 0,
-                "data_source": "ACCELERATED PLANT GROWTH SIMULATION",
-                "is_measured": False,
-            }
-            self.rowcount = 1
-        elif norm.startswith("select coalesce(reset_counter, 0)"):
-            rc = self.state["growth"]["reset_counter"] if self.state["growth"] else 0
-            self._last_rows = [{"rc": rc}]
-        elif norm.startswith("select * from plant_growth"):
-            self._last_rows = [self.state["growth"]] if self.state["growth"] else []
-        elif norm.startswith("update plant_growth"):
-            if self.state["growth"]:
-                self.state["growth"]["current_stage"] = params[1]
-            self.rowcount = 1
-        elif norm.startswith("insert into sensor_readings"):
-            next_id = len(self.state["sensors"]) + 1
-            self.state["sensors"].append(
-                {
-                    "id": next_id,
-                    "node_id": params[0],
-                    "temperature": params[1],
-                    "humidity": params[2],
-                    "light": params[3],
-                    "soil_moisture": params[4],
-                    "fan_status": params[5],
-                    "timestamp": datetime.now(timezone.utc),
+        with self._lock:
+            if norm.startswith("select id from plant_growth"):
+                self._last_rows = [{"id": 1}] if self.state["growth"] else []
+            elif norm.startswith("insert into plant_growth"):
+                now_dt = datetime.now(timezone.utc)
+                self.state["growth"] = {
+                    "id": 1,
+                    "plant_type": "Tulsi",
+                    "current_stage": "SEEDLING",
+                    "stage_number": 1,
+                    "growth_percentage": 0.0,
+                    "simulated_height_cm": 2.5,
+                    "scale_factor": 0.18,
+                    "simulation_age_seconds": 0.0,
+                    "simulation_start_timestamp": now_dt,
+                    "last_growth_update": now_dt,
+                    "next_growth_update": now_dt,
+                    "reset_counter": int(params[-2]) if params and len(params) >= 2 and isinstance(params[-2], int) else 0,
+                    "data_source": "ACCELERATED PLANT GROWTH SIMULATION",
+                    "is_measured": False,
                 }
-            )
-            self.rowcount = 1
-        elif norm.startswith("select id, node_id,") and "from sensor_readings order by id desc limit 1" in norm:
-            self._last_rows = [self.state["sensors"][-1]] if self.state["sensors"] else []
-        elif norm.startswith("select id, node_id,") and "from sensor_readings order by id desc limit %s" in norm:
-            lim = int(params[0])
-            self._last_rows = list(reversed(self.state["sensors"]))[:lim]
-        elif norm.startswith("select key, value, updated_at from system_status"):
-            self._last_rows = list(self.state["status"].values())
-        elif norm == "set transaction read only":
-            self.state["read_only_checked"] = True
-        elif norm.startswith("select 1 as ok, current_database()"):
-            self._last_rows = [{"ok": 1, "db_name": "postgres"}]
-        elif norm.startswith("delete from sensor_readings where timestamp <"):
-            self.rowcount = 0
-        elif norm.startswith("delete from sensor_readings where id not in"):
-            keep = int(params[0])
-            if len(self.state["sensors"]) > keep:
-                removed = len(self.state["sensors"]) - keep
-                self.state["sensors"] = self.state["sensors"][-keep:]
-                self.rowcount = removed
+                self.rowcount = 1
+            elif norm.startswith("select coalesce(reset_counter, 0)"):
+                rc = self.state["growth"]["reset_counter"] if self.state["growth"] else 0
+                self._last_rows = [{"rc": rc}]
+            elif norm.startswith("select * from plant_growth"):
+                self._last_rows = [dict(self.state["growth"])] if self.state["growth"] else []
+            elif norm.startswith("update plant_growth"):
+                if self.state["growth"]:
+                    self.state["growth"]["current_stage"] = params[1]
+                self.rowcount = 1
+            elif norm.startswith("insert into sensor_readings"):
+                next_id = len(self.state["sensors"]) + 1
+                self.state["sensors"].append(
+                    {
+                        "id": next_id,
+                        "node_id": params[0],
+                        "temperature": params[1],
+                        "humidity": params[2],
+                        "light": params[3],
+                        "soil_moisture": params[4],
+                        "fan_status": params[5],
+                        "timestamp": datetime.now(timezone.utc),
+                    }
+                )
+                self.rowcount = 1
+            elif norm.startswith("select id, node_id,") and "from sensor_readings order by id desc limit 1" in norm:
+                self._last_rows = [dict(self.state["sensors"][-1])] if self.state["sensors"] else []
+            elif norm.startswith("select id, node_id,") and "from sensor_readings order by id desc limit %s" in norm:
+                lim = int(params[0])
+                self._last_rows = [dict(r) for r in reversed(self.state["sensors"])][:lim]
+            elif norm.startswith("select key, value, updated_at from system_status"):
+                self._last_rows = [dict(v) for v in self.state["status"].values()]
+            elif norm == "set transaction read only":
+                self.state["read_only_checked"] = True
+            elif norm.startswith("select 1 as ok, current_database()"):
+                self._last_rows = [{"ok": 1, "db_name": "postgres"}]
+            elif norm.startswith("delete from sensor_readings where timestamp <"):
+                self.rowcount = 0
+            elif norm.startswith("delete from sensor_readings where id not in"):
+                keep = int(params[0])
+                if len(self.state["sensors"]) > keep:
+                    removed = len(self.state["sensors"]) - keep
+                    self.state["sensors"] = self.state["sensors"][-keep:]
+                    self.rowcount = removed
 
     def executemany(self, sql, seq):
         for params in seq:
             self.execute(sql, params)
             if "insert into system_status" in sql.lower():
-                self.state["status"][params[0]] = {
-                    "key": params[0],
-                    "value": params[1],
-                    "updated_at": datetime.now(timezone.utc),
-                }
+                with self._lock:
+                    self.state["status"][params[0]] = {
+                        "key": params[0],
+                        "value": params[1],
+                        "updated_at": datetime.now(timezone.utc),
+                    }
 
     def fetchone(self):
         return self._last_rows[0] if self._last_rows else None
@@ -308,33 +323,73 @@ class _FakePGCursor:
         return list(self._last_rows)
 
     def close(self):
-        pass
+        if not self.is_closed:
+            self.is_closed = True
+            if self._pool is not None:
+                with self._pool._lock:
+                    self._pool.open_cursors = max(0, self._pool.open_cursors - 1)
 
 
 class _FakePGPool:
-    def __init__(self):
+    def __init__(self, maxconn: int = 5, query_delay_s: float = 0.0, fail_cursor_once: bool = False):
+        self.maxconn = maxconn
+        self.query_delay_s = query_delay_s
+        self.fail_cursor_once = fail_cursor_once
         self.state = {"sensors": [], "status": {}, "growth": None}
+        self._lock = threading.Lock()
+        self.checked_out = set()
+        self.peak_checked_out = 0
+        self.open_cursors = 0
+        self.discarded_count = 0
+        self.rollback_count = 0
+        self.commit_count = 0
         self.closed = False
 
     class _Conn:
-        def __init__(self, state):
-            self.state = state
+        def __init__(self, pool):
+            self._pool = pool
             self.closed = 0
 
         def cursor(self, cursor_factory=None):
-            return _FakePGCursor(self.state)
+            with self._pool._lock:
+                if self._pool.fail_cursor_once:
+                    self._pool.fail_cursor_once = False
+                    raise RuntimeError("Simulated cursor allocation failure")
+                self._pool.open_cursors += 1
+            return _FakePGCursor(
+                self._pool.state, self._pool._lock, pool=self._pool, delay_s=self._pool.query_delay_s
+            )
 
         def commit(self):
-            pass
+            with self._pool._lock:
+                self._pool.commit_count += 1
 
         def rollback(self):
-            pass
+            with self._pool._lock:
+                self._pool.rollback_count += 1
+
+        def close(self):
+            self.closed = 1
 
     def getconn(self):
-        return self._Conn(self.state)
+        from psycopg2.pool import PoolError
 
-    def putconn(self, _conn, close=False):
-        pass
+        with self._lock:
+            if len(self.checked_out) >= self.maxconn:
+                raise PoolError("connection pool exhausted")
+            conn = self._Conn(self)
+            self.checked_out.add(id(conn))
+            self.peak_checked_out = max(self.peak_checked_out, len(self.checked_out))
+            return conn
+
+    def putconn(self, conn, close=False):
+        with self._lock:
+            cid = id(conn)
+            assert cid in self.checked_out, "Connection returned twice or not owned by pool!"
+            self.checked_out.remove(cid)
+            if close:
+                conn.closed = 1
+                self.discarded_count += 1
 
     def closeall(self):
         self.closed = True
@@ -773,6 +828,115 @@ def run_tests():
             assert dry_no_pg["pg_connection_verified"] is False
             assert dry_no_pg["pg_check_status"] == "not_configured"
             print("PASS: Migration --dry-run read-only PostgreSQL connectivity checks verified")
+
+            # 7. POOL CONCURRENCY, EXCEPTION LEAK PREVENTION & EXHAUSTION LOGGING TESTS
+            stress_pool = _FakePGPool(maxconn=2, query_delay_s=0.015)
+            db_pg, sim_pg, api_pg = load_fresh_api(
+                {
+                    "SMARTPOLY_ENV": "production",
+                    "SMARTPOLY_ADMIN_TOKEN": token,
+                    "DATABASE_URL": pg_dsn,
+                    "SMARTPOLY_DB_POOL_MIN": "1",
+                    "SMARTPOLY_DB_POOL_MAX": "2",
+                    "SMARTPOLY_DB_POOL_TIMEOUT": "3.0",
+                    "SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR": "false",
+                }
+            )
+            db_pg._PG_POOL = stress_pool
+            db_pg._PG_POOL_DSN = db_pg.normalize_postgres_dsn(pg_dsn)
+            db_pg.create_table()
+            db_pg.insert_sensor_data(
+                {"node_id": "ZONE_01", "temperature": 31.2, "humidity": 60.0, "light": 1100, "soil_moisture": 48.0, "fan_status": "OFF"}
+            )
+            db_pg.set_system_metadata("SIMULATION", "sensor_simulator.py -> api.py (managed)")
+
+            # Run 16 concurrent mixed reads + simulation ticks across maxconn=2 pool
+            eng_stress = sim_pg.SimulationEngine()
+            eng_stress.initialize_from_db()
+
+            def _worker(idx: int):
+                mode = idx % 4
+                if mode == 0:
+                    return api_pg.read_latest_sensor()["temperature"]
+                if mode == 1:
+                    return api_pg.read_system_status()["database_backend"]
+                if mode == 2:
+                    return api_pg.read_sensor_history(limit=5)["count"]
+                return eng_stress.step()["fan_status"]
+
+            with ThreadPoolExecutor(max_workers=12) as ex:
+                results = list(ex.map(_worker, range(24)))
+            assert len(results) == 24
+            assert stress_pool.peak_checked_out <= 2
+            assert len(stress_pool.checked_out) == 0, f"Connection leak detected: {stress_pool.checked_out}"
+            assert stress_pool.open_cursors == 0, f"Cursor leak detected: {stress_pool.open_cursors}"
+            assert db_pg._ACTIVE_CHECKOUTS == 0
+
+            # Exception during cursor allocation AND exception inside SQL must still return connection & close cursor
+            stress_pool.fail_cursor_once = True
+            try:
+                with db_pg.db_cursor(commit=False):
+                    pass
+                raise AssertionError("Expected simulated cursor failure")
+            except RuntimeError:
+                pass
+            assert len(stress_pool.checked_out) == 0
+            assert stress_pool.open_cursors == 0
+
+            try:
+                with db_pg.db_cursor(commit=True) as (_c, cur):
+                    cur.execute("SELECT 1 AS ok, current_database() AS db_name")
+                    raise ValueError("Simulated SQL processing error")
+            except ValueError:
+                pass
+            assert len(stress_pool.checked_out) == 0
+            assert stress_pool.open_cursors == 0
+            assert stress_pool.rollback_count >= 1
+
+            # Pool exhaustion timeout returns HTTP 503 and logs safely without exposing credentials
+            os.environ["SMARTPOLY_DB_POOL_TIMEOUT"] = "0.25"
+            log_stream = io.StringIO()
+            log_handler = logging.StreamHandler(log_stream)
+            db_pg.logger.addHandler(log_handler)
+            hold_barrier = threading.Event()
+            release_holders = threading.Event()
+            holders_ready = 0
+            holders_lock = threading.Lock()
+
+            def _hold_conn():
+                nonlocal holders_ready
+                with db_pg.db_cursor(commit=False):
+                    with holders_lock:
+                        holders_ready += 1
+                        if holders_ready == 2:
+                            hold_barrier.set()
+                    release_holders.wait(timeout=3.0)
+
+            try:
+                with make_client(api_pg.app) as client:
+                    with ThreadPoolExecutor(max_workers=2) as hold_ex:
+                        f1 = hold_ex.submit(_hold_conn)
+                        f2 = hold_ex.submit(_hold_conn)
+                        assert hold_barrier.wait(timeout=2.0), "Holders failed to acquire pool slots"
+                        busy_res = client.get("/api/sensors/latest")
+                        assert busy_res.status_code == 503
+                        assert busy_res.json() == {"detail": "Database temporarily busy. Please retry."}
+                        release_holders.set()
+                        f1.result(timeout=2.0)
+                        f2.result(timeout=2.0)
+            finally:
+                release_holders.set()
+                db_pg.logger.removeHandler(log_handler)
+
+            log_text = log_stream.getvalue()
+            assert "pool exhausted" in log_text.lower()
+            assert "super@secret" not in log_text
+            assert "super%40secret" not in log_text
+            assert "postgresql://" not in log_text
+            assert len(stress_pool.checked_out) == 0
+            assert stress_pool.open_cursors == 0
+            assert stress_pool.closed is True
+            print("PASS: Concurrent pool queue, exception return, 503 handling & safe exhaustion logs verified")
 
         print("ALL_SECURITY_TESTS_PASSED")
     finally:

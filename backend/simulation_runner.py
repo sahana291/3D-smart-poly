@@ -5,13 +5,9 @@ import logging
 import time
 
 from database import (
-    get_latest_sensor_reading,
-    get_plant_growth,
-    get_system_metadata,
-    insert_sensor_data,
+    get_telemetry_snapshot,
+    persist_simulation_tick,
     prune_sensor_history,
-    save_plant_growth,
-    set_system_metadata,
 )
 from growth_simulator import FAN_ACTIVATION_DELAY_SECONDS, compute_growth_state
 from sensor_simulator import generate_sensor_data
@@ -36,8 +32,9 @@ class SimulationEngine:
         self._initialized = False
 
     def initialize_from_db(self):
-        saved_growth = get_plant_growth()
-        saved_latest = get_latest_sensor_reading()
+        snap = get_telemetry_snapshot(history_limit=0)
+        saved_growth = snap["growth"]
+        saved_latest = snap["latest"]
 
         self.simulation_age_seconds = (
             float(saved_growth["simulation_age_seconds"]) if saved_growth else 0.0
@@ -67,12 +64,13 @@ class SimulationEngine:
         self.last_tick_monotonic = now_monotonic
 
         # Preserve real ESP32 hardware telemetry if hardware mode is active
-        meta = get_system_metadata()
+        snap = get_telemetry_snapshot(history_limit=0)
+        meta = snap["meta"]
         if meta.get("mode", {}).get("value") == "HARDWARE":
             return None
 
         # Detect external simulation reset (via FastAPI admin endpoint or Streamlit)
-        current_db_growth = get_plant_growth()
+        current_db_growth = snap["growth"]
         was_reset = False
         if (
             current_db_growth
@@ -88,8 +86,6 @@ class SimulationEngine:
 
         now_utc = datetime.now(timezone.utc)
         growth_state = compute_growth_state(self.simulation_age_seconds, self.start_ts_iso, now_utc)
-        save_plant_growth(growth_state)
-
         data = generate_sensor_data()
 
         # Preserve exact fan hysteresis thresholds (>= 32 ON, <= 28 OFF, keep prior state in between)
@@ -102,8 +98,7 @@ class SimulationEngine:
             self.fan_status = "OFF"
 
         data["fan_status"] = self.fan_status
-        insert_sensor_data(data)
-        set_system_metadata("SIMULATION", self.source_label)
+        persist_simulation_tick(growth_state, data, "SIMULATION", self.source_label)
 
         self.tick_count += 1
         if self.tick_count % RETENTION_CHECK_INTERVAL_TICKS == 0:
