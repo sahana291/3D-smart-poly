@@ -94,6 +94,9 @@ class _PureASGIAppClient:
     def get(self, url: str, headers=None):
         return self.request("GET", url, headers=headers)
 
+    def options(self, url: str, headers=None):
+        return self.request("OPTIONS", url, headers=headers)
+
     def post(self, url: str, headers=None, json=None, content=None):
         return self.request("POST", url, headers=headers, json_body=json, content=content)
 
@@ -569,12 +572,20 @@ def run_tests():
                 {
                     "SMARTPOLY_ENV": "production",
                     "SMARTPOLY_ADMIN_TOKEN": token,
-                    "SMARTPOLY_ALLOWED_ORIGINS": "https://smartpoly.pages.dev,https://smartpoly.example.com",
+                    "SMARTPOLY_ALLOWED_ORIGINS": '"https://3d-smart-poly.pages.dev/", *, https://smartpoly.example.com',
                     "DATABASE_URL": prod_pg_dsn,
                     "SMARTPOLY_WRITE_RATE_LIMIT": "3",
                     "SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR": "true",
                 }
             )
+            assert api_mod._resolve_allowed_origins() == [
+                "https://3d-smart-poly.pages.dev",
+                "https://smartpoly.example.com",
+            ]
+            # Verify CORSMiddleware is outermost (user_middleware[0]) and allow_credentials=False
+            assert api_mod.app.user_middleware[0].cls.__name__ == "CORSMiddleware"
+            assert api_mod.app.user_middleware[0].kwargs.get("allow_credentials") is False
+
             prod_fake_pool = _FakePGPool()
             db._PG_POOL = prod_fake_pool
             db._PG_POOL_DSN = db.normalize_postgres_dsn(prod_pg_dsn)
@@ -596,18 +607,49 @@ def run_tests():
                 assert client.get("/redoc").status_code == 404
                 assert client.get("/openapi.json").status_code == 404
 
-                # HSTS, strict API CSP & Cloudflare Pages CORS
-                st = client.get("/api/system/status", headers={"Origin": "https://smartpoly.pages.dev"})
-                assert st.status_code == 200
+                # HSTS, strict API CSP & Cloudflare Pages CORS on all GET telemetry endpoints
+                cf_origin = "https://3d-smart-poly.pages.dev"
+                for path in ("/api/system/status", "/api/sensors/latest", "/api/sensors/history?limit=10", "/api/plant/growth"):
+                    res = client.get(path, headers={"Origin": cf_origin})
+                    assert res.status_code == 200, f"Unexpected status on {path}: {res.status_code}"
+                    assert res.headers.get("access-control-allow-origin") == cf_origin
+                    assert "Origin" in res.headers.get("vary", "")
+
+                st = client.get("/api/system/status", headers={"Origin": cf_origin})
                 assert st.json()["reset_requires_auth"] is True
                 assert st.json()["database_backend"] == "postgres"
                 assert "database_path" not in st.json()
                 assert "strict-transport-security" in st.headers
                 assert st.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
-                assert st.headers.get("access-control-allow-origin") == "https://smartpoly.pages.dev"
 
                 st_custom = client.get("/api/system/status", headers={"Origin": "https://smartpoly.example.com"})
                 assert st_custom.headers.get("access-control-allow-origin") == "https://smartpoly.example.com"
+
+                # OPTIONS preflight checks (GET & POST with X-Admin-Token)
+                opt_get = client.options(
+                    "/api/sensors/latest",
+                    headers={
+                        "Origin": cf_origin,
+                        "Access-Control-Request-Method": "GET",
+                    },
+                )
+                assert opt_get.status_code == 200
+                assert opt_get.headers.get("access-control-allow-origin") == cf_origin
+                assert "GET" in opt_get.headers.get("access-control-allow-methods", "")
+
+                opt_post = client.options(
+                    "/api/plant/growth/reset",
+                    headers={
+                        "Origin": cf_origin,
+                        "Access-Control-Request-Method": "POST",
+                        "Access-Control-Request-Headers": "content-type,x-admin-token",
+                    },
+                )
+                assert opt_post.status_code == 200
+                assert opt_post.headers.get("access-control-allow-origin") == cf_origin
+                assert "POST" in opt_post.headers.get("access-control-allow-methods", "")
+                allow_hdrs = opt_post.headers.get("access-control-allow-headers", "").lower()
+                assert "content-type" in allow_hdrs and "x-admin-token" in allow_hdrs
 
                 # Disallowed origin blocked by CORS
                 evil_st = client.get("/api/system/status", headers={"Origin": "https://evil.attacker"})
@@ -620,10 +662,14 @@ def run_tests():
                 # Authorized reset succeeds (200)
                 assert client.post("/api/plant/growth/reset", headers={"X-Admin-Token": token}).status_code == 200
 
-                # Rate limit triggers (limit=3 -> 4th hit returns 429)
-                r_rl = client.post("/api/plant/growth/reset", headers={"X-Admin-Token": token})
+                # Rate limit triggers (limit=3 -> 4th hit returns 429) and STILL preserves ACAO header!
+                r_rl = client.post(
+                    "/api/plant/growth/reset",
+                    headers={"Origin": cf_origin, "X-Admin-Token": token},
+                )
                 assert r_rl.status_code == 429
                 assert "retry-after" in r_rl.headers
+                assert r_rl.headers.get("access-control-allow-origin") == cf_origin
 
                 # Verify single managed background simulator started cleanly in production lifespan
                 assert api_mod._SIMULATOR_ACTIVE is True

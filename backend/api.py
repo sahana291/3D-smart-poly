@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -73,13 +74,18 @@ def _resolve_allowed_origins() -> list[str]:
 
     origins: list[str] = []
     for candidate in raw.split(","):
-        origin = candidate.strip().rstrip("/")
+        origin = candidate.strip().strip("\"'").rstrip("/")
         if not origin or origin == "*":
             continue
-        if origin.startswith("https://"):
-            origins.append(origin)
-        elif (not IS_PRODUCTION or ALLOW_HTTP_ORIGINS) and origin.startswith("http://"):
-            origins.append(origin)
+        parsed = urlsplit(origin)
+        scheme = (parsed.scheme or "").lower()
+        netloc = (parsed.netloc or "").lower()
+        if not netloc:
+            continue
+        normalized = f"{scheme}://{netloc}"
+        if scheme == "https" or ((not IS_PRODUCTION or ALLOW_HTTP_ORIGINS) and scheme == "http"):
+            if normalized not in origins:
+                origins.append(normalized)
     return origins
 
 
@@ -181,6 +187,11 @@ async def lifespan(_app: FastAPI):
             "SMARTPOLY_ENV=production without a strong SMARTPOLY_ADMIN_TOKEN (>=24 chars). "
             "Admin reset endpoint will remain disabled (fail-closed)."
         )
+    resolved_origins = _resolve_allowed_origins()
+    if IS_PRODUCTION and not resolved_origins:
+        logger.warning("SMARTPOLY_ALLOWED_ORIGINS resolved to empty list; cross-origin browser requests will fail CORS.")
+    else:
+        logger.info("Configured CORS origins (%d): %s", len(resolved_origins), ", ".join(resolved_origins))
 
     stop_event = None
     sim_task = None
@@ -225,17 +236,13 @@ app = FastAPI(
     openapi_url=None if IS_PRODUCTION else "/openapi.json",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_resolve_allowed_origins(),
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Admin-Token"],
-)
-
 
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
+    # Let outer CORSMiddleware handle CORS preflight without consuming rate-limit budget
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
     client_ip = _extract_client_ip(request)
     is_write = request.method not in ("GET", "HEAD", "OPTIONS")
 
@@ -277,6 +284,18 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
     return response
+
+
+# Register CORSMiddleware AFTER security_and_rate_limit_middleware so it runs OUTERMOST
+# (guaranteeing ACAO headers on 200, 4xx/429 rate-limit, and OPTIONS preflight responses).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_resolve_allowed_origins(),
+    allow_origin_regex=os.environ.get("SMARTPOLY_ALLOWED_ORIGIN_REGEX", "").strip() or None,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Admin-Token"],
+)
 
 
 @app.exception_handler(StarletteHTTPException)
