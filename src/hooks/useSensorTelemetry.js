@@ -1,20 +1,79 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const POLL_INTERVAL_MS = 2000;
-const REQUEST_TIMEOUT_MS = 1800;
+const REQUEST_TIMEOUT_MS = 8000;
 
 function getApiBase() {
   const configured = import.meta.env.VITE_API_BASE_URL;
   if (typeof configured === 'string' && configured.trim().length > 0) {
-    const trimmed = configured.trim().replace(/\/+$/, '');
+    const trimmed = configured
+      .trim()
+      .replace(/^["']+|["']+$/g, '')
+      .replace(/\/+$/, '');
     // Reject plaintext remote HTTP API targets in production builds
     if (import.meta.env.PROD && /^http:\/\//i.test(trimmed)) {
+      console.warn('[SMARTPOLY Telemetry] Ignoring insecure http:// VITE_API_BASE_URL in production.');
       return '';
     }
     return trimmed;
   }
   // Use same-origin relative `/api/*` via Vite dev proxy or production HTTPS reverse proxy
   return '';
+}
+
+function toFiniteNumberOrNull(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const num = Number(val);
+    if (Number.isFinite(num)) return num;
+  }
+  return null;
+}
+
+function normalizeSensorPayload(raw) {
+  const item = Array.isArray(raw) ? raw[0] : raw;
+  if (!item || typeof item !== 'object') return null;
+  const temperature = toFiniteNumberOrNull(item.temperature);
+  if (temperature === null) return null;
+
+  return {
+    ...item,
+    temperature,
+    humidity: toFiniteNumberOrNull(item.humidity),
+    light_intensity: toFiniteNumberOrNull(item.light_intensity ?? item.light),
+    soil_moisture: toFiniteNumberOrNull(item.soil_moisture),
+    fan_status: String(item.fan_status || 'OFF').toUpperCase() === 'ON' ? 'ON' : 'OFF',
+  };
+}
+
+async function fetchJsonEndpoint(url, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok) {
+      return { ok: false, status: res.status, data: null, error: `HTTP ${res.status}` };
+    }
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        error: `Unexpected content-type: ${contentType || 'unknown'}`,
+      };
+    }
+    const data = await res.json();
+    return { ok: true, status: res.status, data, error: '' };
+  } catch (err) {
+    const reason = err?.name === 'AbortError' ? `TIMEOUT (${timeoutMs}ms)` : err?.message || 'NETWORK_ERROR';
+    return { ok: false, status: 0, data: null, error: reason };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export function useSensorTelemetry() {
@@ -28,83 +87,98 @@ export function useSensorTelemetry() {
   const [resetError, setResetError] = useState('');
 
   const apiBaseRef = useRef(getApiBase());
+  const inFlightRef = useRef(false);
+  const loggedConfigRef = useRef(false);
+  const lastLoggedIssueRef = useRef('');
+
+  useEffect(() => {
+    if (loggedConfigRef.current) return;
+    loggedConfigRef.current = true;
+    const base = apiBaseRef.current;
+    console.info('[SMARTPOLY Telemetry] Configured API base:', base || 'same-origin (/api)');
+    if (
+      import.meta.env.PROD &&
+      !base &&
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('.pages.dev')
+    ) {
+      console.warn(
+        '[SMARTPOLY Telemetry] VITE_API_BASE_URL is unset on *.pages.dev; /api/* calls will hit Pages origin instead of Render.'
+      );
+    }
+  }, []);
 
   const clearResetError = useCallback(() => {
     setResetError('');
   }, []);
 
   const fetchAll = useCallback(async () => {
-    const apiBase = apiBaseRef.current;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
 
+    const apiBase = apiBaseRef.current;
     try {
       const [latestRes, statusRes, growthRes, historyRes] = await Promise.all([
-        fetch(`${apiBase}/api/sensors/latest`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        }),
-        fetch(`${apiBase}/api/system/status`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        }),
-        fetch(`${apiBase}/api/plant/growth`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        }),
-        fetch(`${apiBase}/api/sensors/history?limit=40`, {
-          signal: controller.signal,
-          cache: 'no-store',
-        }),
+        fetchJsonEndpoint(`${apiBase}/api/sensors/latest`),
+        fetchJsonEndpoint(`${apiBase}/api/system/status`),
+        fetchJsonEndpoint(`${apiBase}/api/plant/growth`),
+        fetchJsonEndpoint(`${apiBase}/api/sensors/history?limit=40`),
       ]);
 
-      clearTimeout(timeoutId);
-
-      if (!statusRes.ok) {
-        throw new Error(`Backend returned HTTP ${statusRes.status}`);
+      // 1. Apply independent auxiliary endpoints cleanly without failing the primary sensor feed
+      if (statusRes.ok && statusRes.data && typeof statusRes.data === 'object') {
+        setSystemStatus(statusRes.data);
       }
 
-      const statusJson = await statusRes.json();
-      setSystemStatus(statusJson);
-
-      if (growthRes.ok) {
-        const growthJson = await growthRes.json();
-        setPlantGrowth(growthJson);
-      } else {
-        setPlantGrowth(null);
+      if (growthRes.ok && growthRes.data && typeof growthRes.data === 'object') {
+        setPlantGrowth(growthRes.data);
       }
 
-      if (historyRes.ok) {
-        const historyJson = await historyRes.json();
-        const rows = Array.isArray(historyJson.readings) ? [...historyJson.readings].reverse() : [];
-        setSensorHistory(rows);
-      } else {
-        setSensorHistory([]);
+      if (historyRes.ok && historyRes.data) {
+        const rawList = Array.isArray(historyRes.data)
+          ? historyRes.data
+          : Array.isArray(historyRes.data.readings)
+            ? historyRes.data.readings
+            : null;
+        if (rawList) {
+          const normalized = rawList.map(normalizeSensorPayload).filter(Boolean).reverse();
+          setSensorHistory(normalized);
+        }
       }
 
-      if (latestRes.status === 503) {
+      // 2. Primary telemetry evaluation
+      const parsedLatest = latestRes.ok ? normalizeSensorPayload(latestRes.data) : null;
+      if (parsedLatest) {
+        setSensorData(parsedLatest);
         setConnectionState('connected');
-        setSensorData(null);
-        setErrorReason('WAITING FOR SENSOR DATA');
+        setErrorReason('');
+        lastLoggedIssueRef.current = '';
         return;
       }
 
-      if (!latestRes.ok) {
-        throw new Error(`Telemetry HTTP ${latestRes.status}`);
+      if (latestRes.status === 503 || (statusRes.ok && latestRes.status !== 0)) {
+        setConnectionState('connected');
+        setSensorData(null);
+        setErrorReason(
+          latestRes.status === 503 ? 'WAITING FOR SENSOR DATA' : latestRes.error || 'TELEMETRY PENDING'
+        );
+        return;
       }
 
-      const latestJson = await latestRes.json();
-      setSensorData(latestJson);
-      setConnectionState('connected');
-      setErrorReason('');
-    } catch (err) {
-      clearTimeout(timeoutId);
+      // Only mark disconnected when neither telemetry nor status endpoint succeeded
+      const diagnostic = `latest=[${latestRes.error || 'failed'}], status=[${statusRes.error || 'failed'}]`;
+      if (lastLoggedIssueRef.current !== diagnostic) {
+        lastLoggedIssueRef.current = diagnostic;
+        console.warn('[SMARTPOLY Telemetry] Backend connection failed:', diagnostic);
+      }
       setConnectionState('disconnected');
       setSensorData(null);
       setSensorHistory([]);
       setSystemStatus(null);
       setPlantGrowth(null);
-      setErrorReason(err?.name === 'AbortError' ? 'TIMEOUT' : 'UNREACHABLE');
+      setErrorReason(diagnostic.includes('TIMEOUT') ? 'TIMEOUT' : 'UNREACHABLE');
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 
