@@ -1,0 +1,19 @@
+{
+  "model_version": "RF-FAN-1.0.0",
+  "dataset_type": "EXPERIMENTAL_SYNTHETIC_DATA",
+  "trained_at_utc": "2026-12-18T05:36:31.557599+00:00",
+  "total_rows": 1600,
+  "train_rows": 1280,
+  "test_rows": 320,
+  "cv_accuracy_mean": 0.976562,
+  "cv_accuracy_std": 0.008908,
+  "feature_importances": {
+    "temperature": 0.391073,
+    "humidity": 0.082131,
+    "soil_moisture": 0.08203,
+    "light_intensity": 0.098318,
+    "vpd_kpa": 0.08089,
+    "temp_humidity_stress": 0.151988,
+    "solar_drying_demand": 0.113569
+  }
+}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import PlantStressMonitor from '../PlantStressMonitor';
+import PredictiveFanControl from '../PredictiveFanControl';
 import {
   ArcGauge,
   FanSchematicVisual,
@@ -439,6 +440,7 @@ export default function RoseSections({ telemetry }) {
             </div>
 
             <PlantStressMonitor telemetry={telemetry} crop="rose" />
+            <PredictiveFanControl telemetry={telemetry} />
           </div>
         </section>
 

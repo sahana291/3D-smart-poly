@@ -16,10 +16,15 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-_ML_DIR = Path(__file__).resolve().parent.parent / "ml"
+_BACKEND_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _BACKEND_DIR.parent
+sys.path.insert(0, str(_BACKEND_DIR))
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+_ML_DIR = _REPO_ROOT / "ml"
 if _ML_DIR.is_dir() and str(_ML_DIR) not in sys.path:
     sys.path.append(str(_ML_DIR))
 
@@ -28,6 +33,11 @@ try:
 except ImportError:
     evaluate_crop_research_advisory = None
 
+try:
+    from ml.fan_control.predict import predict_fan_state
+except ImportError:
+    predict_fan_state = None
+
 from database import (
     PoolError,
     assert_production_database_configured,
@@ -35,9 +45,13 @@ from database import (
     create_table,
     get_db_backend,
     get_plant_growth,
+    get_recent_fan_predictions,
     get_system_metadata,
     get_telemetry_snapshot,
+    insert_fan_prediction_record,
+    insert_sensor_data,
     reset_plant_growth,
+    set_system_metadata,
 )
 from growth_simulator import FAN_ACTIVATION_DELAY_SECONDS, GROWTH_STAGES
 from simulation_runner import SIMULATION_INTERVAL_SECONDS, SimulationEngine
@@ -49,6 +63,7 @@ if not logger.handlers:
 SMARTPOLY_ENV = os.environ.get("SMARTPOLY_ENV", "development").strip().lower()
 IS_PRODUCTION = SMARTPOLY_ENV in ("prod", "production")
 ADMIN_TOKEN = os.environ.get("SMARTPOLY_ADMIN_TOKEN", "").strip()
+DEVICE_TOKEN = os.environ.get("SMARTPOLY_DEVICE_TOKEN", "").strip()
 TRUST_PROXY = os.environ.get("SMARTPOLY_TRUST_PROXY", "false").strip().lower() == "true"
 ALLOW_HTTP_ORIGINS = os.environ.get("SMARTPOLY_ALLOW_HTTP_ORIGINS", "false").strip().lower() == "true"
 
@@ -302,7 +317,7 @@ app.add_middleware(
     allow_origin_regex=os.environ.get("SMARTPOLY_ALLOWED_ORIGIN_REGEX", "").strip() or None,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Admin-Token"],
+    allow_headers=["Content-Type", "X-Admin-Token", "X-Device-Token"],
 )
 
 
@@ -361,6 +376,53 @@ async def require_admin_access(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing admin credentials.",
         )
+
+
+async def require_device_access(
+    request: Request,
+    x_device_token: str | None = Header(default=None, alias="X-Device-Token"),
+):
+    client_ip = _extract_client_ip(request)
+    if IS_PRODUCTION and not DEVICE_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hardware telemetry endpoint is disabled without device token.",
+        )
+    if not DEVICE_TOKEN:
+        if not _is_loopback_ip(client_ip):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Device authentication required for non-local hardware requests.",
+            )
+        return
+    provided = (x_device_token or "").strip()
+    if not provided or not hmac.compare_digest(provided.encode("utf-8"), DEVICE_TOKEN.encode("utf-8")):
+        _rate_limiter.record_auth_failure(client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing device credentials.",
+        )
+
+
+class FanPredictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    temperature: float | None = Field(default=None)
+    humidity: float | None = Field(default=None)
+    soil_moisture: float | None = Field(default=None)
+    light_intensity: float | None = Field(default=None)
+    node_id: str = Field(default="ZONE_01", max_length=32)
+
+
+class HardwareTelemetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str = Field(default="ESP8266_01", max_length=32)
+    temperature: float
+    humidity: float
+    soil_moisture: float
+    light_intensity: float
+    actual_fan_status: str = Field(default="OFF", max_length=8)
 
 
 def _parse_utc(ts_value) -> datetime | None:
@@ -548,6 +610,190 @@ def read_tulsi_research_advisory():
 def read_rose_research_advisory():
     """Optional read-only Rose stress advisory over current telemetry (no synthetic ML)."""
     return _read_crop_advisory("rose")
+
+
+def _build_fan_prediction_response(
+    sensor_payload: dict,
+    actual_fan_status: str,
+    node_id: str,
+    persist_history: bool = False,
+) -> dict:
+    if predict_fan_state is None:
+        raise HTTPException(status_code=503, detail="Predictive fan model service is unavailable.")
+
+    ml_out = predict_fan_state(
+        sensor_payload,
+        prev_fan_status=actual_fan_status if actual_fan_status in ("ON", "OFF") else "OFF",
+    )
+    now_iso = datetime.now(timezone.utc).isoformat()
+    pred = ml_out["prediction"]
+    actual_clean = str(actual_fan_status or "UNKNOWN").upper()
+
+    if ml_out["status"] == "success" and persist_history:
+        try:
+            vi = ml_out["validated_inputs"]
+            insert_fan_prediction_record(
+                {
+                    "node_id": node_id,
+                    "temperature": vi["temperature"],
+                    "humidity": vi["humidity"],
+                    "soil_moisture": vi["soil_moisture"],
+                    "light_intensity": vi["light_intensity"],
+                    "predicted_fan_status": pred,
+                    "actual_fan_status": actual_clean,
+                    "model_version": ml_out["model_version"],
+                    "dataset_type": ml_out["dataset_type"],
+                    "prediction_confidence": ml_out.get("confidence"),
+                }
+            )
+        except Exception as exc:
+            logger.warning("Failed to record fan prediction history (%s).", type(exc).__name__)
+
+    pending_command = ml_out["status"] == "success" and actual_clean in ("ON", "OFF") and pred != actual_clean
+    return {
+        "status": ml_out["status"],
+        "model": ml_out["model"],
+        "model_type": ml_out["model_type"],
+        "model_version": ml_out["model_version"],
+        "dataset_type": ml_out["dataset_type"],
+        "prediction": pred,
+        "confidence": ml_out.get("confidence"),
+        "actual_fan_status": actual_clean,
+        "relay_confirmed": actual_clean in ("ON", "OFF") and pred == actual_clean,
+        "pending_command": pending_command,
+        "safety_override_status": ml_out["safety_override_status"],
+        "safety_rule_state": ml_out["safety_rule_state"],
+        "features_used": ml_out["features_used"],
+        "sensor_availability": ml_out["sensor_availability"],
+        "last_prediction_time": now_iso,
+        "model_status": "READY" if ml_out["status"] == "success" else "SENSOR_UNAVAILABLE",
+    }
+
+
+@app.post("/api/fan-control/predict")
+def predict_predictive_fan_control(payload: FanPredictRequest):
+    """Runs 4-sensor Random Forest fan prediction while strictly preserving actual relay distinction."""
+    raw = {
+        "temperature": payload.temperature,
+        "humidity": payload.humidity,
+        "soil_moisture": payload.soil_moisture,
+        "light_intensity": payload.light_intensity,
+    }
+    has_invalid = False
+    for k, v in raw.items():
+        if v is not None:
+            from ml.fan_control.feature_config import SENSOR_BOUNDS
+
+            lo, hi = SENSOR_BOUNDS[k]
+            if not (lo <= float(v) <= hi) or float(v) != float(v):
+                has_invalid = True
+    if has_invalid:
+        raise HTTPException(status_code=422, detail="One or more sensor values are outside valid bounds.")
+
+    snap = get_telemetry_snapshot(history_limit=0)
+    latest = snap.get("latest")
+    actual_fan = str(latest.get("fan_status", "UNKNOWN")).upper() if latest else "UNKNOWN"
+    return _build_fan_prediction_response(
+        raw,
+        actual_fan_status=actual_fan,
+        node_id=payload.node_id,
+        persist_history=True,
+    )
+
+
+@app.get("/api/fan-control/latest")
+def read_latest_fan_prediction(history_limit: int = Query(default=10, ge=1, le=50)):
+    """Read-only predictive fan status evaluated over latest live telemetry."""
+    snap = get_telemetry_snapshot(history_limit=0)
+    latest = snap.get("latest")
+    if not latest:
+        raise HTTPException(status_code=503, detail="No sensor readings available in database yet.")
+    actual_fan = str(latest.get("fan_status", "OFF")).upper()
+    out = _build_fan_prediction_response(
+        {
+            "temperature": latest.get("temperature"),
+            "humidity": latest.get("humidity"),
+            "soil_moisture": latest.get("soil_moisture"),
+            "light_intensity": latest.get("light"),
+        },
+        actual_fan_status=actual_fan,
+        node_id=str(latest.get("node_id") or "ZONE_01"),
+        persist_history=False,
+    )
+    out["history"] = get_recent_fan_predictions(limit=history_limit)
+    out["telemetry"] = {
+        "temperature": latest.get("temperature"),
+        "humidity": latest.get("humidity"),
+        "soil_moisture": latest.get("soil_moisture"),
+        "light_intensity": latest.get("light"),
+    }
+    return out
+
+
+@app.post("/api/fan-control/hardware", dependencies=[Depends(require_device_access)])
+def ingest_hardware_fan_telemetry(payload: HardwareTelemetryRequest):
+    """
+    Authenticated ESP8266 NodeMCU hardware telemetry endpoint:
+    validates all 4 sensors, persists sensor reading + confirmed actual relay status,
+    and returns ML fan prediction + deterministic safety override.
+    """
+    actual_clean = payload.actual_fan_status.strip().upper()
+    if actual_clean not in ("ON", "OFF"):
+        raise HTTPException(status_code=422, detail="actual_fan_status must be ON or OFF.")
+
+    raw_four = {
+        "temperature": payload.temperature,
+        "humidity": payload.humidity,
+        "soil_moisture": payload.soil_moisture,
+        "light_intensity": payload.light_intensity,
+    }
+    pred_out = _build_fan_prediction_response(
+        raw_four,
+        actual_fan_status=actual_clean,
+        node_id=payload.node_id,
+        persist_history=False,
+    )
+    if pred_out["status"] != "success":
+        raise HTTPException(status_code=422, detail="One or more sensor values are invalid or out of range.")
+
+    insert_sensor_data(
+        {
+            "node_id": payload.node_id,
+            "temperature": payload.temperature,
+            "humidity": payload.humidity,
+            "light": payload.light_intensity,
+            "soil_moisture": payload.soil_moisture,
+            "fan_status": actual_clean,
+        },
+        strict_fields=True,
+    )
+    set_system_metadata("HARDWARE", f"esp8266_http ({payload.node_id})")
+    insert_fan_prediction_record(
+        {
+            "node_id": payload.node_id,
+            "temperature": payload.temperature,
+            "humidity": payload.humidity,
+            "soil_moisture": payload.soil_moisture,
+            "light_intensity": payload.light_intensity,
+            "predicted_fan_status": pred_out["prediction"],
+            "actual_fan_status": actual_clean,
+            "model_version": pred_out["model_version"],
+            "dataset_type": pred_out["dataset_type"],
+            "prediction_confidence": pred_out.get("confidence"),
+        }
+    )
+
+    # Deterministic safety rule remains authoritative over ML advisory
+    if payload.temperature >= 32.0:
+        recommended_relay = "ON"
+    elif payload.temperature <= 28.0:
+        recommended_relay = "OFF"
+    else:
+        recommended_relay = pred_out["prediction"]
+
+    pred_out["recommended_relay_status"] = recommended_relay
+    pred_out["min_switch_hold_ms"] = 15000
+    return pred_out
 
 
 @app.post("/api/plant/growth/reset", dependencies=[Depends(require_admin_access)])

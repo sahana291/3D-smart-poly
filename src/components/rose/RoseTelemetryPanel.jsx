@@ -23,6 +23,7 @@ export default function RoseTelemetryPanel({
   connectionState,
   sensorData,
   systemStatus,
+  fanControl,
   fanStatus,
   growthProgress01,
   isPreviewMode,
@@ -110,7 +111,15 @@ export default function RoseTelemetryPanel({
           <dt className="telemetry-label">
             EXHAUST FAN
             <span className="telemetry-sublabel">
-              {hasReading ? (fanActive ? 'VENTILATION ACTIVE' : 'VENTILATION INACTIVE') : '--'}
+              {isDisconnected
+                ? 'CONNECTION UNAVAILABLE'
+                : !hasReading
+                  ? '--'
+                  : fanControl?.prediction === 'ON' && !fanActive
+                    ? 'PENDING · RELAY NOT CONFIRMED'
+                    : fanActive
+                      ? 'VENTILATION ACTIVE'
+                      : 'VENTILATION INACTIVE'}
             </span>
           </dt>
           <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>

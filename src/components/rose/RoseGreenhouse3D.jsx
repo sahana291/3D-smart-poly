@@ -253,6 +253,7 @@ export default function RoseGreenhouse3D({ telemetry }) {
     sensorData,
     systemStatus,
     plantGrowth,
+    fanControl,
     fanStatus,
     isResetting,
     resetRequiresAuth,
@@ -360,6 +361,7 @@ export default function RoseGreenhouse3D({ telemetry }) {
         connectionState={connectionState}
         sensorData={sensorData}
         systemStatus={systemStatus}
+        fanControl={fanControl}
         fanStatus={fanStatus}
         growthProgress01={activeGrowthProgress01}
         isPreviewMode={isPreviewMode}

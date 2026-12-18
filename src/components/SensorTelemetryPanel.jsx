@@ -24,6 +24,7 @@ export default function SensorTelemetryPanel({
   sensorData,
   systemStatus,
   plantGrowth,
+  fanControl,
   fanStatus,
   isResetting,
   resetRequiresAuth,
@@ -110,7 +111,15 @@ export default function SensorTelemetryPanel({
           <dt className="telemetry-label">
             EXHAUST FAN
             <span className="telemetry-sublabel">
-              {hasReading ? (fanActive ? 'VENTILATION ACTIVE' : 'VENTILATION INACTIVE') : '--'}
+              {isDisconnected
+                ? 'CONNECTION UNAVAILABLE'
+                : !hasReading
+                  ? '--'
+                  : fanControl?.prediction === 'ON' && !fanActive
+                    ? 'PENDING · RELAY NOT CONFIRMED'
+                    : fanActive
+                      ? 'VENTILATION ACTIVE'
+                      : 'VENTILATION INACTIVE'}
             </span>
           </dt>
           <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>

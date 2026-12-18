@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import PlantStressMonitor from './PlantStressMonitor';
+import PredictiveFanControl from './PredictiveFanControl';
 import {
   ArcGauge,
   BotanicalStageSvg,
   FanSchematicVisual,
   HistoryLineChart,
-  HysteresisStateDiagram,
   LightSpectrumBar,
   MoistureColumnGauge,
   RevenueBarChart,
@@ -16,7 +16,7 @@ const SECTION_LINKS = [
   { id: 'traditional-vs-smartpoly', label: '02 · Comparison' },
   { id: 'how-tulsi-grows', label: '03 · Tulsi Growth' },
   { id: 'sensor-visualisation', label: '04 · Live Sensors' },
-  { id: 'smartpoly-automation', label: '05 · Automation' },
+  { id: 'smartpoly-automation', label: '05 · Predictive Fan' },
   { id: 'farmer-economics', label: '06 · Economics' },
   { id: 'agricultural-sources', label: '07 · Sources' },
 ];
@@ -673,41 +673,10 @@ export default function AgriculturalSections({ telemetry }) {
           </div>
         </section>
 
-        {/* SECTION 5 – SMARTPOLY AUTOMATION */}
+        {/* SECTION 5 – PREDICTIVE FAN CONTROL */}
         <section className="sp-section" id="smartpoly-automation">
           <div className="sp-container">
-            <div className="sp-section-head">
-              <div>
-                <span className="sp-eyebrow">05 · HYSTERESIS STATE MACHINE</span>
-                <h2 className="sp-h2">SMARTPOLY Automation Logic</h2>
-              </div>
-            </div>
-
-            <HysteresisStateDiagram
-              liveTemp={sensorData?.temperature}
-              liveFanStatus={fanStatus}
-              fanControlActive={fanControlActive}
-              connectionState={connectionState}
-            />
-
-            <div className="sp-param-strip">
-              <div className="sp-param-pill is-coral">
-                <strong>Temperature</strong>
-                <span>≥ 32 °C → Fan ON · ≤ 28 °C → Fan OFF · 28–32 °C → Hold (after 60 s)</span>
-              </div>
-              <div className="sp-param-pill is-blue">
-                <strong>Air Humidity</strong>
-                <span>Monitored Parameter (No humidifier actuation threshold)</span>
-              </div>
-              <div className="sp-param-pill is-green">
-                <strong>Soil Moisture</strong>
-                <span>Monitored Parameter (Alerts in Streamlit UI only)</span>
-              </div>
-              <div className="sp-param-pill is-amber">
-                <strong>Light Intensity</strong>
-                <span>Monitored Parameter (No supplemental lighting rule)</span>
-              </div>
-            </div>
+            <PredictiveFanControl telemetry={telemetry} />
           </div>
         </section>
 

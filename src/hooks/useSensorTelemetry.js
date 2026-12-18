@@ -84,6 +84,7 @@ export function useSensorTelemetry() {
   const [plantGrowth, setPlantGrowth] = useState(null);
   const [tulsiAdvisory, setTulsiAdvisory] = useState(null);
   const [roseAdvisory, setRoseAdvisory] = useState(null);
+  const [fanControl, setFanControl] = useState(null);
   const [errorReason, setErrorReason] = useState('');
   const [isResetting, setIsResetting] = useState(false);
   const [resetError, setResetError] = useState('');
@@ -120,13 +121,14 @@ export function useSensorTelemetry() {
 
     const apiBase = apiBaseRef.current;
     try {
-      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes] = await Promise.all([
+      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes, fanRes] = await Promise.all([
         fetchJsonEndpoint(`${apiBase}/api/sensors/latest`),
         fetchJsonEndpoint(`${apiBase}/api/system/status`),
         fetchJsonEndpoint(`${apiBase}/api/plant/growth`),
         fetchJsonEndpoint(`${apiBase}/api/sensors/history?limit=40`),
         fetchJsonEndpoint(`${apiBase}/api/advisory/tulsi`),
         fetchJsonEndpoint(`${apiBase}/api/advisory/rose`),
+        fetchJsonEndpoint(`${apiBase}/api/fan-control/latest`),
       ]);
 
       // 1. Apply independent auxiliary endpoints cleanly without failing the primary sensor feed
@@ -144,6 +146,10 @@ export function useSensorTelemetry() {
 
       if (roseAdvisoryRes.ok && roseAdvisoryRes.data && typeof roseAdvisoryRes.data === 'object') {
         setRoseAdvisory(roseAdvisoryRes.data);
+      }
+
+      if (fanRes.ok && fanRes.data && typeof fanRes.data === 'object') {
+        setFanControl(fanRes.data);
       }
 
       if (historyRes.ok && historyRes.data) {
@@ -190,6 +196,7 @@ export function useSensorTelemetry() {
       setPlantGrowth(null);
       setTulsiAdvisory(null);
       setRoseAdvisory(null);
+      setFanControl(null);
       setErrorReason(diagnostic.includes('TIMEOUT') ? 'TIMEOUT' : 'UNREACHABLE');
     } finally {
       inFlightRef.current = false;
@@ -254,6 +261,27 @@ export function useSensorTelemetry() {
     [fetchAll]
   );
 
+  const runFanPrediction = useCallback(
+    async (sensorPayload) => {
+      const apiBase = apiBaseRef.current;
+      try {
+        const res = await fetch(`${apiBase}/api/fan-control/predict`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sensorPayload),
+          cache: 'no-store',
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        setFanControl(json);
+        return json;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
   const fanStatus =
     connectionState === 'connected' && sensorData?.fan_status === 'ON' ? 'ON' : 'OFF';
 
@@ -275,6 +303,7 @@ export function useSensorTelemetry() {
     plantGrowth,
     tulsiAdvisory,
     roseAdvisory,
+    fanControl,
     fanStatus,
     growthScale,
     errorReason,
@@ -283,5 +312,6 @@ export function useSensorTelemetry() {
     resetError,
     clearResetError,
     resetSimulation,
+    runFanPrediction,
   };
 }

@@ -257,6 +257,7 @@ export default function Greenhouse3D({ telemetry }) {
     sensorData,
     systemStatus,
     plantGrowth,
+    fanControl,
     fanStatus,
     growthScale,
     isResetting,
@@ -361,6 +362,7 @@ export default function Greenhouse3D({ telemetry }) {
         sensorData={sensorData}
         systemStatus={systemStatus}
         plantGrowth={plantGrowth}
+        fanControl={fanControl}
         fanStatus={fanStatus}
         isResetting={isResetting}
         resetRequiresAuth={resetRequiresAuth}

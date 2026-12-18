@@ -2544,3 +2544,144 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Predictive Fan Control Panel (Multi-Parameter RF Automation)
+   ========================================================================== */
+
+.sp-fan-ml-panel {
+  margin-top: 22px;
+  gap: 18px;
+}
+
+.sp-fan-ml-sensors {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sp-fan-ml-sensor {
+  background-color: #ffffff;
+  border: 1px solid var(--border-color);
+  border-top-width: 3px;
+  border-radius: 10px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sp-fan-ml-sensor.is-coral { border-top-color: var(--coral-pink); }
+.sp-fan-ml-sensor.is-blue { border-top-color: var(--sky-blue); }
+.sp-fan-ml-sensor.is-green { border-top-color: var(--forest-green); }
+.sp-fan-ml-sensor.is-amber { border-top-color: var(--warm-amber); }
+
+.sp-fan-ml-sensor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-fan-ml-sensor-name {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dark);
+}
+
+.sp-fan-ml-sensor-val {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-dark);
+}
+
+.sp-fan-ml-sensor-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.sp-fan-ml-decision-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sp-fan-ml-box {
+  background-color: #fafbf8;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sp-fan-ml-state-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sp-fan-badge.is-unavail {
+  background-color: #f1f3ec;
+  border-color: #d6dad0;
+  color: #5f665f;
+}
+
+.sp-fan-ml-conf {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sp-fan-ml-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.sp-fan-ml-meta-list strong {
+  font-family: var(--font-mono);
+  color: var(--text-dark);
+}
+
+.sp-fan-ml-btn {
+  margin-top: 4px;
+  align-self: flex-start;
+  padding: 7px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--forest-green);
+  background-color: #237a45;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sp-fan-ml-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1060px) {
+  .sp-fan-ml-sensors {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sp-fan-ml-decision-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .sp-fan-ml-sensors {
+    grid-template-columns: 1fr;
+  }
+}
