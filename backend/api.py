@@ -19,6 +19,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+_ML_DIR = Path(__file__).resolve().parent.parent / "ml"
+if _ML_DIR.is_dir() and str(_ML_DIR) not in sys.path:
+    sys.path.append(str(_ML_DIR))
+
+try:
+    from research_advisory import evaluate_crop_research_advisory
+except ImportError:
+    evaluate_crop_research_advisory = None
 
 from database import (
     PoolError,
@@ -496,6 +504,50 @@ def read_plant_growth():
     if not growth:
         raise HTTPException(status_code=503, detail="Plant growth state not initialized.")
     return _format_growth(growth)
+
+
+def _read_crop_advisory(crop: str):
+    if evaluate_crop_research_advisory is None:
+        raise HTTPException(status_code=503, detail="Crop research advisory module is unavailable.")
+    snap = get_telemetry_snapshot(history_limit=2)
+    latest = snap["latest"]
+    if not latest:
+        raise HTTPException(status_code=503, detail="No sensor readings available in database yet.")
+    mode, data_source, _, ts_dt, _, _ = _resolve_source_info(
+        latest, snap["growth"], meta=snap["meta"]
+    )
+    readings = snap.get("readings") or []
+    prev_fan = readings[1].get("fan_status") if len(readings) > 1 else latest.get("fan_status", "OFF")
+    growth_stage = int(snap["growth"]["stage_number"]) if snap.get("growth") else None
+    light_val = latest.get("light")
+
+    return evaluate_crop_research_advisory(
+        crop=crop,
+        temperature_c=latest.get("temperature"),
+        humidity_pct=latest.get("humidity"),
+        soil_moisture_pct=latest.get("soil_moisture"),
+        soil_calibration_profile=None,
+        light_intensity_lux=light_val,
+        bh1750_attached=False if light_val is None else None,
+        fan_status=latest.get("fan_status"),
+        prev_fan_status=str(prev_fan or "OFF"),
+        mode=mode,
+        data_source=data_source,
+        growth_stage=growth_stage,
+        timestamp=ts_dt.isoformat() if ts_dt else latest.get("timestamp"),
+    )
+
+
+@app.get("/api/advisory/tulsi")
+def read_tulsi_research_advisory():
+    """Optional read-only Tulsi stress advisory over current telemetry (no synthetic ML)."""
+    return _read_crop_advisory("tulsi")
+
+
+@app.get("/api/advisory/rose")
+def read_rose_research_advisory():
+    """Optional read-only Rose stress advisory over current telemetry (no synthetic ML)."""
+    return _read_crop_advisory("rose")
 
 
 @app.post("/api/plant/growth/reset", dependencies=[Depends(require_admin_access)])

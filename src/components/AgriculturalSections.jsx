@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PlantStressMonitor from './PlantStressMonitor';
 import {
   ArcGauge,
   BotanicalStageSvg,
@@ -242,6 +243,7 @@ export default function AgriculturalSections({ telemetry }) {
     sensorHistory = [],
     systemStatus = null,
     plantGrowth = null,
+    tulsiAdvisory = null,
     fanStatus = 'OFF',
   } = telemetry || {};
 
@@ -316,9 +318,6 @@ export default function AgriculturalSections({ telemetry }) {
                   in warm, sunlit open fields shaped by monsoon rain and bed drainage. Manual checks
                   alone leave blind spots in soil drying and midday heat between visits.
                 </p>
-                <div className="sp-info-pill">
-                  Regional climate reference · Distinct from live greenhouse telemetry
-                </div>
               </div>
 
               <div className="sp-climate-grid">
@@ -342,7 +341,6 @@ export default function AgriculturalSections({ telemetry }) {
             <div className="sp-panel">
               <div className="sp-panel-head">
                 <h3 className="sp-h3">Field Cultivation &amp; Harvest Timeline</h3>
-                <span className="sp-panel-meta">TNAU &amp; ICAR Guidance · Subject to Growing Conditions</span>
               </div>
               <div className="sp-timeline-track">
                 {FIELD_TIMELINE.map((step) => (
@@ -361,7 +359,6 @@ export default function AgriculturalSections({ telemetry }) {
             <div className="sp-panel">
               <div className="sp-panel-head">
                 <h3 className="sp-h3">Published Growing Requirements</h3>
-                <span className="sp-panel-meta">Qualitative Indicator Scales · Verified TNAU / ICAR Guidance</span>
               </div>
               <div className="sp-req-grid">
                 {GROWING_REQUIREMENTS.map((req) => (
@@ -394,38 +391,9 @@ export default function AgriculturalSections({ telemetry }) {
                 <span className="sp-eyebrow">02 · SYSTEM WORKFLOW &amp; COMPARISON</span>
                 <h2 className="sp-h2">Traditional Farming vs SMARTPOLY</h2>
               </div>
-              <span className="sp-pill-badge">60 × 40 cm Prototype · Field Trials Needed for Yield Claims</span>
             </div>
 
-            {/* Workflow Pipeline */}
-            <div className="sp-panel sp-flows">
-              <div className="sp-flow-row">
-                <span className="sp-flow-label">TRADITIONAL</span>
-                <div className="sp-flow-chain">
-                  <span className="sp-flow-chip">Traditional cultivation</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip">Manual observation</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-end-muted">Farmer decision</span>
-                </div>
-              </div>
-              <div className="sp-flow-row">
-                <span className="sp-flow-label is-emerald">SMARTPOLY</span>
-                <div className="sp-flow-chain">
-                  <span className="sp-flow-chip is-green">Sensor readings</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-blue">Backend processing</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-emerald">Fan automation</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-amber">Digital Twin visibility</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-end-green">Farmer decision</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Colourful Comparison Matrix */}
+            {/* Comparison Matrix */}
             <div className="sp-panel sp-table-panel">
               <table className="sp-table">
                 <thead>
@@ -439,18 +407,8 @@ export default function AgriculturalSections({ telemetry }) {
                   {COMPARISON_MATRIX.map((row) => (
                     <tr key={row.param}>
                       <td className="sp-td-key">{row.param}</td>
-                      <td>
-                        <span className="sp-matrix-cell">
-                          <span className="sp-badge-muted">{row.tradBadge}</span>
-                          <span>{row.traditional}</span>
-                        </span>
-                      </td>
-                      <td>
-                        <span className="sp-matrix-cell">
-                          <span className={`sp-badge-tone is-${row.smartTone}`}>{row.smartBadge}</span>
-                          <span>{row.smartpoly}</span>
-                        </span>
-                      </td>
+                      <td>{row.traditional}</td>
+                      <td>{row.smartpoly}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -467,11 +425,6 @@ export default function AgriculturalSections({ telemetry }) {
                 <span className="sp-eyebrow">03 · BOTANICAL DEVELOPMENT STAGES</span>
                 <h2 className="sp-h2">How Tulsi Grows</h2>
               </div>
-              <span className="sp-pill-badge is-emerald">
-                {plantGrowth
-                  ? `Active 3D Stage: ${plantGrowth.current_stage} (${plantGrowth.growth_percentage}%)`
-                  : 'Synchronized with 3D Digital Twin'}
-              </span>
             </div>
 
             <div className="sp-botanical-grid">
@@ -511,21 +464,6 @@ export default function AgriculturalSections({ telemetry }) {
                 <span className="sp-eyebrow">04 · REAL-TIME MONITORING CONSOLE</span>
                 <h2 className="sp-h2">SMARTPOLY Sensor Visualisation</h2>
               </div>
-              <span
-                className={`sp-pill-badge ${
-                  connectionState === 'disconnected'
-                    ? 'is-coral'
-                    : isHardware
-                      ? 'is-emerald'
-                      : 'is-amber'
-                }`}
-              >
-                {connectionState === 'disconnected'
-                  ? 'CONNECTION LOST'
-                  : isHardware
-                    ? 'ESP32 HARDWARE · MEASURED DATA'
-                    : 'SIMULATED DATA · NOT FIELD MEASUREMENTS'}
-              </span>
             </div>
 
             {/* Live KPI Strip — Distinct Semantic Colours per Parameter */}
@@ -536,7 +474,6 @@ export default function AgriculturalSections({ telemetry }) {
                   {hasLiveSensor ? sensorData.soil_moisture.toFixed(1) : '--'}
                   <span className="sp-kpi-unit">%</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 20–80% sim</span>
               </div>
 
               <div className="sp-kpi-tile is-coral">
@@ -554,7 +491,6 @@ export default function AgriculturalSections({ telemetry }) {
                   {hasLiveSensor ? sensorData.humidity.toFixed(1) : '--'}
                   <span className="sp-kpi-unit">%</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 45–85% sim</span>
               </div>
 
               <div className="sp-kpi-tile is-amber">
@@ -563,7 +499,6 @@ export default function AgriculturalSections({ telemetry }) {
                   {hasLiveSensor ? Math.round(sensorData.light_intensity) : '--'}
                   <span className="sp-kpi-unit">lux</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 500–3000 lux</span>
               </div>
             </div>
 
@@ -733,6 +668,8 @@ export default function AgriculturalSections({ telemetry }) {
                 />
               </div>
             </div>
+
+            <PlantStressMonitor telemetry={telemetry} />
           </div>
         </section>
 
@@ -741,12 +678,9 @@ export default function AgriculturalSections({ telemetry }) {
           <div className="sp-container">
             <div className="sp-section-head">
               <div>
-                <span className="sp-eyebrow">05 · HYSTERESIS STATE MACHINE (receiver.py)</span>
+                <span className="sp-eyebrow">05 · HYSTERESIS STATE MACHINE</span>
                 <h2 className="sp-h2">SMARTPOLY Automation Logic</h2>
               </div>
-              <span className="sp-pill-badge is-amber">
-                Prototype Control Thresholds · Not Universal Tulsi Limits
-              </span>
             </div>
 
             <HysteresisStateDiagram
@@ -785,9 +719,6 @@ export default function AgriculturalSections({ telemetry }) {
                 <span className="sp-eyebrow">06 · SAMPLE REVENUE &amp; EXPENSE BENCHMARK</span>
                 <h2 className="sp-h2">Cultivation Economics</h2>
               </div>
-              <span className="sp-pill-badge is-amber">
-                Sample Historical Data (TNAU 1-Acre Case) · Not Guaranteed Income
-              </span>
             </div>
 
             <div className="sp-econ-grid">
@@ -797,7 +728,6 @@ export default function AgriculturalSections({ telemetry }) {
                     <h3 className="sp-h3">Sample 1-Acre Tulsi Economics</h3>
                     <span className="sp-panel-meta">Published historical TNAU reference figures</span>
                   </div>
-                  <span className="sp-badge-tone is-amber">SAMPLE DATA</span>
                 </div>
 
                 <div className="sp-econ-kpis">
@@ -908,14 +838,6 @@ export default function AgriculturalSections({ telemetry }) {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="sp-provenance">
-              <span><strong>Agronomic Data:</strong> TNAU &amp; ICAR guidelines</span>
-              <span><strong>Historical Case:</strong> TNAU 1-acre record (non-guaranteed)</span>
-              <span><strong>Control Rules:</strong> receiver.py ≥32°C / ≤28°C hysteresis</span>
-              <span><strong>Simulated Data:</strong> 2 s sensors &amp; 15-min plant growth</span>
-              <span><strong>Projected Estimates:</strong> Editable revenue calculator</span>
             </div>
           </div>
         </footer>

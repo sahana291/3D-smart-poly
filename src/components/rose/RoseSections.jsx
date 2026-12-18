@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import PlantStressMonitor from '../PlantStressMonitor';
 import {
   ArcGauge,
   FanSchematicVisual,
@@ -236,21 +237,6 @@ export default function RoseSections({ telemetry }) {
                 <span className="sp-eyebrow">01 · SHARED SMARTPOLY SENSOR TELEMETRY</span>
                 <h2 className="sp-h2">Rose Environment Monitoring Dashboard</h2>
               </div>
-              <span
-                className={`sp-pill-badge ${
-                  connectionState === 'disconnected'
-                    ? 'is-coral'
-                    : isHardware
-                      ? 'is-emerald'
-                      : 'is-amber'
-                }`}
-              >
-                {connectionState === 'disconnected'
-                  ? 'CONNECTION LOST'
-                  : isHardware
-                    ? 'ESP32 HARDWARE · MEASURED DATA'
-                    : 'SIMULATED DATA · REUSING SMARTPOLY SQLITE BACKEND'}
-              </span>
             </div>
 
             <div className="sp-kpi-ribbon">
@@ -260,7 +246,6 @@ export default function RoseSections({ telemetry }) {
                   {hasLiveSensor ? sensorData.temperature.toFixed(2) : '--'}
                   <span className="sp-kpi-unit">°C</span>
                 </div>
-                <span className="sp-kpi-status">Rose Optimum Ref: 15–25 °C</span>
               </div>
 
               <div className="sp-kpi-tile is-blue">
@@ -269,7 +254,6 @@ export default function RoseSections({ telemetry }) {
                   {hasLiveSensor ? sensorData.humidity.toFixed(1) : '--'}
                   <span className="sp-kpi-unit">%</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 45–85% sim</span>
               </div>
 
               <div className="sp-kpi-tile is-green">
@@ -278,7 +262,6 @@ export default function RoseSections({ telemetry }) {
                   {hasLiveSensor ? sensorData.soil_moisture.toFixed(1) : '--'}
                   <span className="sp-kpi-unit">%</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 20–80% sim</span>
               </div>
 
               <div className="sp-kpi-tile is-amber">
@@ -287,7 +270,6 @@ export default function RoseSections({ telemetry }) {
                   {hasLiveSensor ? Math.round(sensorData.light_intensity) : '--'}
                   <span className="sp-kpi-unit">lux</span>
                 </div>
-                <span className="sp-kpi-status">Monitoring Only · 500–3000 lux</span>
               </div>
             </div>
 
@@ -296,7 +278,6 @@ export default function RoseSections({ telemetry }) {
               <div className="sp-panel-head">
                 <div>
                   <h3 className="sp-h3">Temperature &amp; Humidity Trends</h3>
-                  <span className="sp-panel-meta">Live 2-second readings from SQLite (/api/sensors/history)</span>
                 </div>
                 <span className="sp-badge-tone is-emerald">
                   EXHAUST FAN: {hasLiveSensor ? fanStatus : 'OFF'}
@@ -456,6 +437,8 @@ export default function RoseSections({ telemetry }) {
                 />
               </div>
             </div>
+
+            <PlantStressMonitor telemetry={telemetry} crop="rose" />
           </div>
         </section>
 
@@ -467,9 +450,6 @@ export default function RoseSections({ telemetry }) {
                 <span className="sp-eyebrow">02 · COOL-CLIMATE VARIETY STRESS IN HOT PLAINS</span>
                 <h2 className="sp-h2">Why Roses Are Challenging in Tamil Nadu</h2>
               </div>
-              <span className="sp-pill-badge">
-                Suitability Depends on Variety, Location &amp; Management
-              </span>
             </div>
 
             <div className="rp-challenge-split">
@@ -484,9 +464,6 @@ export default function RoseSections({ telemetry }) {
                 <div className="sp-panel-head">
                   <div>
                     <h3 className="sp-h3">Healthy vs Heat-Stressed Rose Morphology</h3>
-                    <span className="sp-panel-meta">
-                      Plains-adapted loose roses (e.g., Edward Rose) tolerate warmer regions better than cool-climate cut roses
-                    </span>
                   </div>
                 </div>
                 <HealthyVsHeatStressedSvg />
@@ -497,7 +474,6 @@ export default function RoseSections({ telemetry }) {
             <div className="sp-panel">
               <div className="sp-panel-head">
                 <h3 className="sp-h3">Tamil Nadu Seasonal Rose Calendar</h3>
-                <span className="sp-panel-meta">Cooler winter window vs &gt;35 °C plains summer challenge</span>
               </div>
               <div className="rp-season-grid">
                 {SEASONAL_TIMELINE.map((item) => (
@@ -527,9 +503,6 @@ export default function RoseSections({ telemetry }) {
                 <span className="sp-eyebrow">03 · OPEN-FIELD VS DIGITAL TWIN MONITORING</span>
                 <h2 className="sp-h2">Traditional Rose Farming vs SMARTPOLY</h2>
               </div>
-              <span className="sp-pill-badge is-coral">
-                Exhaust Fan Provides Ventilation — Not Refrigeration
-              </span>
             </div>
 
             <div className="sp-panel sp-table-panel">
@@ -545,29 +518,12 @@ export default function RoseSections({ telemetry }) {
                   {ROSE_COMPARISON_ROWS.map((row) => (
                     <tr key={row.param}>
                       <td className="sp-td-key">{row.param}</td>
-                      <td>
-                        <span className="sp-matrix-cell">
-                          <span className="sp-badge-muted">{row.tradBadge}</span>
-                          <span>{row.trad}</span>
-                        </span>
-                      </td>
-                      <td>
-                        <span className="sp-matrix-cell">
-                          <span className={`sp-badge-tone is-${row.tone}`}>{row.spBadge}</span>
-                          <span>{row.sp}</span>
-                        </span>
-                      </td>
+                      <td>{row.trad}</td>
+                      <td>{row.sp}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="rp-honesty-note">
-              <strong>Engineering Boundary:</strong> SMARTPOLY&apos;s exhaust fan exchanges enclosed air
-              when temperature exceeds 32 °C—it does <strong>not</strong> actively chill air down to a
-              constant 15–25 °C during &gt;35 °C plains afternoons. Cooling pads or fogging would be
-              required for active evaporative cooling.
             </div>
           </div>
         </section>
@@ -579,29 +535,6 @@ export default function RoseSections({ telemetry }) {
               <div>
                 <span className="sp-eyebrow">04 · DECISION SUPPORT &amp; PLATFORM REUSABILITY</span>
                 <h2 className="sp-h2">How SMARTPOLY Helps Rose Cultivation</h2>
-              </div>
-              <span className="sp-pill-badge is-emerald">
-                Reusable Multi-Crop Monitoring Architecture
-              </span>
-            </div>
-
-            {/* Workflow */}
-            <div className="sp-panel sp-flows">
-              <div className="sp-flow-row">
-                <span className="sp-flow-label is-emerald">PIPELINE</span>
-                <div className="sp-flow-chain">
-                  <span className="sp-flow-chip is-amber">Environmental changes</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-green">Sensor readings</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-blue">Backend processing</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-emerald">Fan automation</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-green">Digital Twin visualisation</span>
-                  <span className="sp-flow-arr">→</span>
-                  <span className="sp-flow-chip is-end-green">Farmer decision</span>
-                </div>
               </div>
             </div>
 
@@ -666,9 +599,6 @@ export default function RoseSections({ telemetry }) {
                 <span className="sp-eyebrow">06 · INDICATIVE 1-ACRE SAMPLE COMPARISON (OPEN FIELD VS POLYHOUSE)</span>
                 <h2 className="sp-h2">Cultivation Economics</h2>
               </div>
-              <span className="sp-pill-badge is-amber">
-                Indicative Sample Data Only · Not Commercial Prototype Yield
-              </span>
             </div>
 
             <div className="sp-econ-grid">
@@ -676,9 +606,7 @@ export default function RoseSections({ telemetry }) {
                 <div className="sp-panel-head">
                   <div>
                     <h3 className="sp-h3">1-Acre Sample Reference Figures</h3>
-                    <span className="sp-panel-meta">Sources: TNAU (Open Field) &amp; NHB 2023–24 Cost Norms (India)</span>
                   </div>
-                  <span className="sp-badge-tone is-amber">SAMPLE DATA</span>
                 </div>
 
                 <div className="rp-econ-compare-kpis">
@@ -754,14 +682,6 @@ export default function RoseSections({ telemetry }) {
                   openField={SAMPLE_ROSE_ECONOMICS.openField}
                   polyhouse={SAMPLE_ROSE_ECONOMICS.polyhouse}
                 />
-                <div className="sp-historical-banner">
-                  <strong>Source &amp; Assumption Scope (India, 2023–24 Indicative Norms):</strong>{' '}
-                  Polyhouse baseline reflects NHB NVPH structure (₹844/sq.m) + planting norm (₹426/sq.m)
-                  for 4,000 sq.m (~1 acre); Open-field reflects TNAU loose-flower yield (~10 lakh/ha ≈ 4
-                  lakh/acre). Figures exclude loan interest/depreciation and subsidies, vary by
-                  seasonal price, and do not imply the miniature 60×40 cm SMARTPOLY prototype produces
-                  commercial yields.
-                </div>
               </div>
             </div>
           </div>
@@ -802,13 +722,6 @@ export default function RoseSections({ telemetry }) {
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="sp-provenance">
-              <span><strong>Verified Agronomic Data:</strong> TNAU, ICAR-IIHR &amp; NHB publications</span>
-              <span><strong>Illustrative Simulation:</strong> 5-stage rose heat-stress comparison</span>
-              <span><strong>Programmed Thresholds:</strong> receiver.py ≥32°C / ≤28°C exhaust fan hysteresis</span>
-              <span><strong>Telemetry Feed:</strong> 2 s SQLite sensor stream shared across Digital Twins</span>
             </div>
           </div>
         </footer>

@@ -82,6 +82,8 @@ export function useSensorTelemetry() {
   const [sensorHistory, setSensorHistory] = useState([]);
   const [systemStatus, setSystemStatus] = useState(null);
   const [plantGrowth, setPlantGrowth] = useState(null);
+  const [tulsiAdvisory, setTulsiAdvisory] = useState(null);
+  const [roseAdvisory, setRoseAdvisory] = useState(null);
   const [errorReason, setErrorReason] = useState('');
   const [isResetting, setIsResetting] = useState(false);
   const [resetError, setResetError] = useState('');
@@ -118,11 +120,13 @@ export function useSensorTelemetry() {
 
     const apiBase = apiBaseRef.current;
     try {
-      const [latestRes, statusRes, growthRes, historyRes] = await Promise.all([
+      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes] = await Promise.all([
         fetchJsonEndpoint(`${apiBase}/api/sensors/latest`),
         fetchJsonEndpoint(`${apiBase}/api/system/status`),
         fetchJsonEndpoint(`${apiBase}/api/plant/growth`),
         fetchJsonEndpoint(`${apiBase}/api/sensors/history?limit=40`),
+        fetchJsonEndpoint(`${apiBase}/api/advisory/tulsi`),
+        fetchJsonEndpoint(`${apiBase}/api/advisory/rose`),
       ]);
 
       // 1. Apply independent auxiliary endpoints cleanly without failing the primary sensor feed
@@ -132,6 +136,14 @@ export function useSensorTelemetry() {
 
       if (growthRes.ok && growthRes.data && typeof growthRes.data === 'object') {
         setPlantGrowth(growthRes.data);
+      }
+
+      if (advisoryRes.ok && advisoryRes.data && typeof advisoryRes.data === 'object') {
+        setTulsiAdvisory(advisoryRes.data);
+      }
+
+      if (roseAdvisoryRes.ok && roseAdvisoryRes.data && typeof roseAdvisoryRes.data === 'object') {
+        setRoseAdvisory(roseAdvisoryRes.data);
       }
 
       if (historyRes.ok && historyRes.data) {
@@ -176,6 +188,8 @@ export function useSensorTelemetry() {
       setSensorHistory([]);
       setSystemStatus(null);
       setPlantGrowth(null);
+      setTulsiAdvisory(null);
+      setRoseAdvisory(null);
       setErrorReason(diagnostic.includes('TIMEOUT') ? 'TIMEOUT' : 'UNREACHABLE');
     } finally {
       inFlightRef.current = false;
@@ -259,6 +273,8 @@ export function useSensorTelemetry() {
     sensorHistory,
     systemStatus,
     plantGrowth,
+    tulsiAdvisory,
+    roseAdvisory,
     fanStatus,
     growthScale,
     errorReason,

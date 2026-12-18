@@ -55,9 +55,6 @@ export function RoseTemperatureComparisonChart({ liveTemp, hasLiveSensor }) {
       <div className="sp-panel-head">
         <div>
           <h3 className="sp-h3">Temperature Regime Comparison (°C)</h3>
-          <span className="sp-panel-meta">
-            Cool-climate preference vs Tamil Nadu summer &amp; SMARTPOLY fan band
-          </span>
         </div>
         {hasLiveSensor && typeof liveTemp === 'number' && (
           <span className={`sp-badge-tone ${liveTemp >= 35 ? 'is-coral' : liveTemp <= 25 ? 'is-emerald' : 'is-amber'}`}>
@@ -235,9 +232,6 @@ export function RoseGrowthSimulatorVisual() {
             Switch between Favourable Conditions and Excessive Heat Stress across all 5 stages
           </span>
         </div>
-        <span className="sp-pill-badge is-amber">
-          EDUCATIONAL VISUAL SIMULATION · NOT A VALIDATED YIELD PREDICTION
-        </span>
       </div>
 
       <div className="rp-sim-controls">

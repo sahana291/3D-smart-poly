@@ -457,14 +457,6 @@ export function FanSchematicVisual({ fanStatus = 'OFF', temperature, fanControlA
             {isOn ? 'Ventilation Active' : 'Ventilation Standby'}
           </span>
         </div>
-        <div className="sp-fan-meta">
-          {fanControlActive
-            ? `Auto Hysteresis Active · ${typeof temperature === 'number' ? `${temperature.toFixed(2)} °C` : '-- °C'}`
-            : 'Arming Window (First 60 s holds OFF)'}
-        </div>
-        <div className="sp-fan-rule">
-          Control Rule: Temp ≥ 32 °C → ON · Temp ≤ 28 °C → OFF · 28–32 °C → Hold
-        </div>
       </div>
     </div>
   );

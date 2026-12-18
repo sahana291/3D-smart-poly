@@ -1,0 +1,7 @@
+# Offline / Research ML dependencies for SMARTPOLY Tulsi predictive baseline
+# Keep separate from production backend requirements.txt until ML inference is deployed on Render.
+joblib==1.5.3
+numpy==2.4.2
+pandas==3.0.2
+scikit-learn==1.9.0
+scipy==1.17.0

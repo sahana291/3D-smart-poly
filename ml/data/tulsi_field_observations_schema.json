@@ -1,0 +1,135 @@
+{
+  "schema_name": "SMARTPOLY Future ESP8266 & Tulsi Field Observation Schema",
+  "version": "1.0.0",
+  "isolation_policy": "Strictly separated from published_literature_anchor (11 rows) and SIMULATION telemetry.",
+  "columns": {
+    "observation_id": {
+      "type": "string",
+      "required": true,
+      "description": "Unique identifier for paired hardware + plant check."
+    },
+    "plant_id": {
+      "type": "string",
+      "required": true,
+      "description": "Physical Tulsi plant ID inside SMARTPOLY tray."
+    },
+    "recorded_at_utc": {
+      "type": "iso8601_utc",
+      "required": true,
+      "description": "UTC timestamp of observation."
+    },
+    "data_origin": {
+      "type": "enum",
+      "allowed": [
+        "ESP32_HARDWARE_VERIFIED",
+        "ESP8266_HARDWARE_VERIFIED"
+      ],
+      "required": true,
+      "description": "Must be physical hardware telemetry; SIMULATION is strictly rejected."
+    },
+    "temperature_c": {
+      "type": "float",
+      "min": -10.0,
+      "max": 60.0,
+      "required": true,
+      "unit": "C"
+    },
+    "humidity_pct": {
+      "type": "float",
+      "min": 0.0,
+      "max": 100.0,
+      "required": true,
+      "unit": "%"
+    },
+    "soil_moisture_adc": {
+      "type": "int",
+      "min": 0,
+      "max": 1023,
+      "required": true,
+      "unit": "10-bit ADC"
+    },
+    "soil_moisture_calibrated_swc_pct": {
+      "type": "float_nullable",
+      "min": 0.0,
+      "max": 120.0,
+      "required": false,
+      "unit": "% SWC/FC"
+    },
+    "calibration_profile_id": {
+      "type": "string_nullable",
+      "required": false
+    },
+    "light_intensity_lux": {
+      "type": "float_nullable",
+      "min": 0.0,
+      "max": 200000.0,
+      "required": false,
+      "unit": "lux"
+    },
+    "bh1750_attached": {
+      "type": "bool",
+      "required": true
+    },
+    "fan_status": {
+      "type": "enum",
+      "allowed": [
+        "OFF",
+        "ON"
+      ],
+      "required": true
+    },
+    "plant_height_cm": {
+      "type": "float",
+      "min": 0.5,
+      "max": 150.0,
+      "required": true,
+      "unit": "cm"
+    },
+    "leaf_count": {
+      "type": "int",
+      "min": 0,
+      "max": 5000,
+      "required": true
+    },
+    "growth_stage": {
+      "type": "int",
+      "min": 1,
+      "max": 5,
+      "required": true
+    },
+    "wilting_score_0_3": {
+      "type": "int",
+      "min": 0,
+      "max": 3,
+      "required": true
+    },
+    "leaf_chlorosis_score_0_3": {
+      "type": "int",
+      "min": 0,
+      "max": 3,
+      "required": true
+    },
+    "stem_turgor_status": {
+      "type": "string",
+      "required": true
+    },
+    "observed_stress_label": {
+      "type": "enum",
+      "allowed": [
+        "High",
+        "Moderate",
+        "Normal"
+      ],
+      "required": true,
+      "description": "Independent biological stress rating (must not be computed from sensor formulas)."
+    },
+    "stress_notes": {
+      "type": "string_nullable",
+      "required": false
+    },
+    "observer_id": {
+      "type": "string",
+      "required": true
+    }
+  }
+}
