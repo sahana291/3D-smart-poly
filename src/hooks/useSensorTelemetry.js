@@ -85,6 +85,7 @@ export function useSensorTelemetry() {
   const [tulsiAdvisory, setTulsiAdvisory] = useState(null);
   const [roseAdvisory, setRoseAdvisory] = useState(null);
   const [fanControl, setFanControl] = useState(null);
+  const [weatherData, setWeatherData] = useState(null);
   const [errorReason, setErrorReason] = useState('');
   const [isResetting, setIsResetting] = useState(false);
   const [resetError, setResetError] = useState('');
@@ -121,7 +122,7 @@ export function useSensorTelemetry() {
 
     const apiBase = apiBaseRef.current;
     try {
-      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes, fanRes] = await Promise.all([
+      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes, fanRes, weatherRes] = await Promise.all([
         fetchJsonEndpoint(`${apiBase}/api/sensors/latest`),
         fetchJsonEndpoint(`${apiBase}/api/system/status`),
         fetchJsonEndpoint(`${apiBase}/api/plant/growth`),
@@ -129,6 +130,7 @@ export function useSensorTelemetry() {
         fetchJsonEndpoint(`${apiBase}/api/advisory/tulsi`),
         fetchJsonEndpoint(`${apiBase}/api/advisory/rose`),
         fetchJsonEndpoint(`${apiBase}/api/fan-control/latest`),
+        fetchJsonEndpoint(`${apiBase}/api/weather/current`),
       ]);
 
       // 1. Apply independent auxiliary endpoints cleanly without failing the primary sensor feed
@@ -150,6 +152,10 @@ export function useSensorTelemetry() {
 
       if (fanRes.ok && fanRes.data && typeof fanRes.data === 'object') {
         setFanControl(fanRes.data);
+      }
+
+      if (weatherRes.ok && weatherRes.data && typeof weatherRes.data === 'object') {
+        setWeatherData(weatherRes.data);
       }
 
       if (historyRes.ok && historyRes.data) {
@@ -197,6 +203,7 @@ export function useSensorTelemetry() {
       setTulsiAdvisory(null);
       setRoseAdvisory(null);
       setFanControl(null);
+      setWeatherData(null);
       setErrorReason(diagnostic.includes('TIMEOUT') ? 'TIMEOUT' : 'UNREACHABLE');
     } finally {
       inFlightRef.current = false;
@@ -282,6 +289,52 @@ export function useSensorTelemetry() {
     []
   );
 
+  const fetchRegionWeather = useCallback(async (lat, lon, locationLabel) => {
+    const apiBase = apiBaseRef.current;
+    try {
+      const params = new URLSearchParams({
+        lat: String(lat),
+        lon: String(lon),
+        location: String(locationLabel || 'Tamil Nadu'),
+      });
+      const res = await fetch(`${apiBase}/api/weather/current?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (json && typeof json === 'object') {
+        setWeatherData(json);
+      }
+      return json;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const fetchMarketPrice = useCallback(async (crop = 'tomato', state = 'Tamil Nadu') => {
+    const apiBase = apiBaseRef.current;
+    try {
+      const params = new URLSearchParams({ crop: String(crop || 'tomato'), state: String(state || 'Tamil Nadu') });
+      const res = await fetch(`${apiBase}/api/market/prices?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        return { configured: false, status: 'UNAVAILABLE', records: [], official_links: [] };
+      }
+      return await res.json();
+    } catch {
+      return {
+        configured: false,
+        status: 'UNAVAILABLE',
+        records: [],
+        official_links: [
+          { name: 'Agmarknet Portal (Govt. of India)', url: 'https://agmarknet.gov.in/' },
+          { name: 'e-NAM National Market Trade Data', url: 'https://enam.gov.in/web/dashboard/trade-data' },
+        ],
+      };
+    }
+  }, []);
+
   const fanStatus =
     connectionState === 'connected' && sensorData?.fan_status === 'ON' ? 'ON' : 'OFF';
 
@@ -304,6 +357,7 @@ export function useSensorTelemetry() {
     tulsiAdvisory,
     roseAdvisory,
     fanControl,
+    weatherData,
     fanStatus,
     growthScale,
     errorReason,
@@ -313,5 +367,7 @@ export function useSensorTelemetry() {
     clearResetError,
     resetSimulation,
     runFanPrediction,
+    fetchRegionWeather,
+    fetchMarketPrice,
   };
 }

@@ -11,7 +11,8 @@ import {
   TARGET_VIEWPORT_FILL,
 } from '../config/greenhouseMapping';
 import BlenderGreenhouseViewer from './BlenderGreenhouseViewer';
-import SensorTelemetryPanel from './SensorTelemetryPanel';
+import CanopyTemperatureCard from './canopy/CanopyTemperatureCard';
+import CanopyOverviewKpis from './canopy/CanopyOverviewKpis';
 
 class ViewerErrorBoundary extends Component {
   constructor(props) {
@@ -239,7 +240,7 @@ function StudioLighting({ isOpen }) {
   );
 }
 
-export default function Greenhouse3D({ telemetry }) {
+export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
   const stageRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
@@ -255,6 +256,7 @@ export default function Greenhouse3D({ telemetry }) {
   const {
     connectionState,
     sensorData,
+    sensorHistory = [],
     systemStatus,
     plantGrowth,
     fanControl,
@@ -311,87 +313,128 @@ export default function Greenhouse3D({ telemetry }) {
     setGlbLoaded(true);
   }, []);
 
+  const formattedDate = useMemo(() => {
+    const raw = sensorData?.timestamp;
+    try {
+      const d = raw ? new Date(raw) : new Date();
+      if (Number.isNaN(d.getTime())) return 'Live Monitoring';
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch {
+      return 'Live Monitoring';
+    }
+  }, [sensorData?.timestamp]);
+
+  const jumpToSensors = useCallback(() => {
+    if (onOpenAnalytics) {
+      onOpenAnalytics();
+      return;
+    }
+    const el = document.getElementById('sensor-visualisation');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [onOpenAnalytics]);
+
   return (
-    <main
-      ref={stageRef}
-      className={`fullscreen-stage ${isFullscreen ? 'is-fullscreen' : ''}`}
-      aria-label="SMARTPOLY 3D Digital Twin Viewport"
-    >
-      {!glbLoaded && (
-        <div className="stage-loading" role="status" aria-live="polite">
-          <div className="spinner-rect" />
-          <span>LOADING MODEL...</span>
-        </div>
-      )}
+    <section className="canopy-overview-section" aria-label="SMARTPOLY Tulsi Greenhouse Overview">
+      <div className="canopy-hero-split">
+        {/* Left Editorial + Live Temperature Trend Column */}
+        <div className="canopy-hero-left">
+          <div className="canopy-meta-bar">
+            <span className="canopy-kicker">GREENHOUSE OPERATIONS · TULSI</span>
+            <span className="canopy-date">{formattedDate}</span>
+          </div>
 
-      {glbError && (
-        <div className="stage-error" role="alert">
-          <span>{glbError}</span>
-        </div>
-      )}
+          <h1 className="canopy-hero-h1">A clearer view of growth.</h1>
+          <p className="canopy-hero-sub">
+            Monitor climate, soil moisture, light intensity, and ventilation in real time for healthier Tulsi cultivation.
+          </p>
 
-      <Canvas
-        shadows="soft"
-        dpr={[1, 2]}
-        camera={{
-          fov: CAMERA_FOV,
-          near: 0.02,
-          far: 40,
-        }}
-      >
-        <color attach="background" args={['#F4F3ED']} />
-        <StudioLighting isOpen={isOpen} />
-
-        <ViewerErrorBoundary onError={handleError}>
-          <BlenderGreenhouseViewer
-            isOpen={isOpen}
-            fanStatus={fanStatus}
-            growthScale={growthScale}
-            onInitialLoaded={handleInitialLoaded}
-            onBoundsChange={handleBoundsChange}
-            onError={handleError}
+          <CanopyTemperatureCard
+            sensorData={sensorData}
+            sensorHistory={sensorHistory}
+            connectionState={connectionState}
+            targetMin={20}
+            targetMax={32}
+            targetLabel="Target Range"
+            onInspectDetail={jumpToSensors}
           />
-        </ViewerErrorBoundary>
+        </div>
 
-        <CameraController boundsInfo={boundsInfo} resetSignal={resetSignal} />
-      </Canvas>
-
-      {/* Top-left compact live sensor and plant growth telemetry */}
-      <SensorTelemetryPanel
-        connectionState={connectionState}
-        sensorData={sensorData}
-        systemStatus={systemStatus}
-        plantGrowth={plantGrowth}
-        fanControl={fanControl}
-        fanStatus={fanStatus}
-        isResetting={isResetting}
-        resetRequiresAuth={resetRequiresAuth}
-        resetError={resetError}
-        onClearResetError={clearResetError}
-        onResetSimulation={resetSimulation}
-      />
-
-      {/* Bottom-left minimal camera controls: Reset Camera & Fullscreen */}
-      <div className="controls-bottom-left" role="group" aria-label="Camera Controls">
-        <button type="button" className="minimal-btn" onClick={handleResetCamera}>
-          RESET CAMERA
-        </button>
-        <button type="button" className="minimal-btn" onClick={handleToggleFullscreen}>
-          {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
-        </button>
-      </div>
-
-      {/* Bottom-right single minimal toggle button: OPEN GREENHOUSE / CLOSE GREENHOUSE */}
-      <div className="controls-bottom-right">
-        <button
-          type="button"
-          className={`state-toggle-btn ${isOpen ? 'is-open' : ''}`}
-          onClick={handleToggleOpen}
-          aria-pressed={isOpen}
+        {/* Right Primary 3D Greenhouse Showcase */}
+        <main
+          ref={stageRef}
+          className={`canopy-stage-frame ${isFullscreen ? 'is-fullscreen' : ''}`}
+          aria-label="SMARTPOLY 3D Digital Twin Viewport"
         >
-          {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
-        </button>
+          {!glbLoaded && (
+            <div className="stage-loading" role="status" aria-live="polite">
+              <div className="spinner-rect" />
+              <span>LOADING MODEL...</span>
+            </div>
+          )}
+
+          {glbError && (
+            <div className="stage-error" role="alert">
+              <span>{glbError}</span>
+            </div>
+          )}
+
+          <Canvas
+            shadows="soft"
+            dpr={[1, 2]}
+            camera={{
+              fov: CAMERA_FOV,
+              near: 0.02,
+              far: 40,
+            }}
+          >
+            <color attach="background" args={['#EBF2F4']} />
+            <StudioLighting isOpen={isOpen} />
+
+            <ViewerErrorBoundary onError={handleError}>
+              <BlenderGreenhouseViewer
+                isOpen={isOpen}
+                fanStatus={fanStatus}
+                growthScale={growthScale}
+                onInitialLoaded={handleInitialLoaded}
+                onBoundsChange={handleBoundsChange}
+                onError={handleError}
+              />
+            </ViewerErrorBoundary>
+
+            <CameraController boundsInfo={boundsInfo} resetSignal={resetSignal} />
+          </Canvas>
+
+          {/* Bottom-left camera controls: Reset Camera & Fullscreen */}
+          <div className="canopy-stage-controls-left" role="group" aria-label="Camera Controls">
+            <button type="button" className="canopy-glass-btn" onClick={handleResetCamera}>
+              RESET CAMERA
+            </button>
+            <button type="button" className="canopy-glass-btn" onClick={handleToggleFullscreen}>
+              {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
+            </button>
+          </div>
+
+          {/* Bottom-right Open/Close Greenhouse toggle */}
+          <div className="canopy-stage-controls-right">
+            <button
+              type="button"
+              className={`canopy-toggle-pill ${isOpen ? 'is-open' : ''}`}
+              onClick={handleToggleOpen}
+              aria-pressed={isOpen}
+            >
+              {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
+            </button>
+          </div>
+        </main>
       </div>
-    </main>
+
+      {/* Bottom Pastel KPI Strip — All 4 SMARTPOLY Telemetry Sensors */}
+      <CanopyOverviewKpis
+        sensorData={sensorData}
+        connectionState={connectionState}
+        fanStatus={fanStatus}
+        onJumpToSection={jumpToSensors}
+      />
+    </section>
   );
 }

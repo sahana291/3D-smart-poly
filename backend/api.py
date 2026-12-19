@@ -4,13 +4,16 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import hmac
 import ipaddress
+import json
 import logging
 import os
 from pathlib import Path
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request as UrlRequest, urlopen
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -60,6 +63,28 @@ logger = logging.getLogger("smartpoly.api")
 if not logger.handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+
+def _read_optional_secret(key: str) -> str:
+    """Read setting from process env first, falling back to local .env if present."""
+    direct = os.environ.get(key, "").strip()
+    if direct:
+        return direct
+    env_file = _REPO_ROOT / ".env"
+    if not env_file.is_file():
+        return ""
+    try:
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key:
+                return v.strip().strip("\"'")
+    except OSError:
+        return ""
+    return ""
+
+
 SMARTPOLY_ENV = os.environ.get("SMARTPOLY_ENV", "development").strip().lower()
 IS_PRODUCTION = SMARTPOLY_ENV in ("prod", "production")
 ADMIN_TOKEN = os.environ.get("SMARTPOLY_ADMIN_TOKEN", "").strip()
@@ -67,7 +92,7 @@ DEVICE_TOKEN = os.environ.get("SMARTPOLY_DEVICE_TOKEN", "").strip()
 TRUST_PROXY = os.environ.get("SMARTPOLY_TRUST_PROXY", "false").strip().lower() == "true"
 ALLOW_HTTP_ORIGINS = os.environ.get("SMARTPOLY_ALLOW_HTTP_ORIGINS", "false").strip().lower() == "true"
 
-_SIM_ENV_SETTING = os.environ.get("SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR", "").strip().lower()
+_SIM_ENV_SETTING = _read_optional_secret("SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR").lower()
 BACKGROUND_SIMULATOR_ENABLED = (
     _SIM_ENV_SETTING == "true" if _SIM_ENV_SETTING in ("true", "false") else IS_PRODUCTION
 )
@@ -610,6 +635,335 @@ def read_tulsi_research_advisory():
 def read_rose_research_advisory():
     """Optional read-only Rose stress advisory over current telemetry (no synthetic ML)."""
     return _read_crop_advisory("rose")
+
+
+_WMO_WEATHER_LABELS = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Depositing rime fog",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    61: "Slight rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    80: "Rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    95: "Thunderstorm",
+}
+
+
+@app.get("/api/weather/current")
+def read_weather_intelligence(
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0),
+    location: str = Query(default="Coimbatore, Tamil Nadu", max_length=80),
+):
+    """
+    Read-only outdoor weather integration.
+    - Uses OpenWeatherMap when SMARTPOLY_WEATHER_API_KEY is configured.
+    - Otherwise automatically fetches live meteorology from Open-Meteo (free, no API key required)
+      using configured SMARTPOLY_WEATHER_LAT/LON or query coordinates.
+    """
+    api_key = os.environ.get("SMARTPOLY_WEATHER_API_KEY", "").strip()
+    env_lat = os.environ.get("SMARTPOLY_WEATHER_LAT", "").strip()
+    env_lon = os.environ.get("SMARTPOLY_WEATHER_LON", "").strip()
+
+    resolved_lat = str(lat) if lat is not None else (env_lat or "11.0168")
+    resolved_lon = str(lon) if lon is not None else (env_lon or "76.9558")
+
+    # 1. Optional OpenWeatherMap if user explicitly configures an API key
+    if api_key:
+        try:
+            cur_url = (
+                f"https://api.openweathermap.org/data/2.5/weather?lat={resolved_lat}&lon={resolved_lon}&units=metric&appid={api_key}"
+            )
+            cur_data = _urlopen_json(cur_url, timeout=6.0)
+            fc_url = (
+                f"https://api.openweathermap.org/data/2.5/forecast?lat={resolved_lat}&lon={resolved_lon}&units=metric&cnt=6&appid={api_key}"
+            )
+            fc_data = _urlopen_json(fc_url, timeout=6.0)
+
+            rain_prob = None
+            fc_list = []
+            for entry in fc_data.get("list", [])[:5]:
+                pop = entry.get("pop")
+                if rain_prob is None and isinstance(pop, (int, float)):
+                    rain_prob = round(float(pop) * 100.0)
+                fc_list.append(
+                    {
+                        "time": entry.get("dt_txt"),
+                        "temp_c": entry.get("main", {}).get("temp"),
+                        "humidity_pct": entry.get("main", {}).get("humidity"),
+                        "rain_probability_pct": round(float(pop) * 100.0) if isinstance(pop, (int, float)) else None,
+                        "condition": (entry.get("weather") or [{}])[0].get("description"),
+                    }
+                )
+
+            return {
+                "configured": True,
+                "status": "OK",
+                "provider": "OpenWeatherMap",
+                "api_requirement": "Optional SMARTPOLY_WEATHER_API_KEY (or leave unset for free Open-Meteo)",
+                "current": {
+                    "temperature_c": cur_data.get("main", {}).get("temp"),
+                    "humidity_pct": cur_data.get("main", {}).get("humidity"),
+                    "rain_probability_pct": rain_prob,
+                    "condition": (cur_data.get("weather") or [{}])[0].get("description"),
+                    "location": cur_data.get("name") or location,
+                },
+                "forecast": fc_list,
+            }
+        except (URLError, TimeoutError, ValueError, KeyError):
+            pass
+
+    # 2. Default Free Live Weather: Open-Meteo (zero API key needed)
+    om_params = urlencode(
+        {
+            "latitude": resolved_lat,
+            "longitude": resolved_lon,
+            "current": "temperature_2m,relative_humidity_2m,weather_code",
+            "hourly": "temperature_2m,relative_humidity_2m,precipitation_probability",
+            "timezone": "auto",
+            "forecast_days": "1",
+        }
+    )
+    om_url = f"https://api.open-meteo.com/v1/forecast?{om_params}"
+    try:
+        om_data = _urlopen_json(om_url, timeout=8.0)
+        cur = om_data.get("current") or {}
+        hourly = om_data.get("hourly") or {}
+        times = hourly.get("time") or []
+        temps = hourly.get("temperature_2m") or []
+        hums = hourly.get("relative_humidity_2m") or []
+        rains = hourly.get("precipitation_probability") or []
+
+        fc_list = []
+        for idx in range(min(5, len(times))):
+            fc_list.append(
+                {
+                    "time": times[idx][-5:] if isinstance(times[idx], str) else str(idx),
+                    "temp_c": temps[idx] if idx < len(temps) else None,
+                    "humidity_pct": hums[idx] if idx < len(hums) else None,
+                    "rain_probability_pct": rains[idx] if idx < len(rains) else None,
+                    "condition": "Forecast",
+                }
+            )
+
+        wmo_code = cur.get("weather_code")
+        condition_label = _WMO_WEATHER_LABELS.get(wmo_code, "Live Ambient")
+        first_rain = rains[0] if rains and isinstance(rains[0], (int, float)) else None
+
+        return {
+            "configured": True,
+            "status": "OK",
+            "provider": "Open-Meteo (Free Live Weather · No API Key Required)",
+            "api_requirement": "Open-Meteo works automatically without an API key. Optional: OpenWeatherMap key.",
+            "current": {
+                "temperature_c": cur.get("temperature_2m"),
+                "humidity_pct": cur.get("relative_humidity_2m"),
+                "rain_probability_pct": first_rain,
+                "condition": condition_label,
+                "location": location,
+            },
+            "forecast": fc_list,
+        }
+    except (URLError, TimeoutError, ValueError, KeyError):
+        return {
+            "configured": True,
+            "status": "UNAVAILABLE",
+            "provider": "Open-Meteo / OpenWeatherMap",
+            "api_requirement": "Requires outbound internet access (Open-Meteo is free with no key; optional OpenWeatherMap key).",
+            "message": "Live outdoor weather service unreachable from current host.",
+            "current": None,
+            "forecast": [],
+        }
+
+
+_GOV_COMMODITY_ALIASES = {
+    "tulsi": ["tulsi", "basil"],
+    "tomato": ["tomato"],
+    "chilli": ["green chilli", "chilli red", "chilli"],
+    "spinach": ["spinach", "palak"],
+    "cucumber": ["cucumbar(kheera)", "cucumber", "kheera"],
+    "brinjal": ["brinjal"],
+    "okra": ["bhindi(ladies finger)", "bhindi", "okra"],
+    "coriander": ["coriander(leaves)", "coriander seed", "coriander"],
+    "mint": ["mint(pudina)", "pudina", "mint"],
+    "capsicum": ["capsicum"],
+    "amaranthus": ["amaranthus"],
+    "fenugreek": ["methi(leaves)", "fenugreek", "methi"],
+    "carrot": ["carrot"],
+    "strawberry": ["strawberry"],
+}
+
+
+_EXTERNAL_JSON_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+}
+_MARKET_PRICE_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+_MARKET_CACHE_TTL_SEC = 300.0
+
+
+def _urlopen_json(url: str, timeout: float = 10.0) -> dict:
+    req = UrlRequest(url, headers=_EXTERNAL_JSON_HEADERS)
+    with urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_agmarknet_raw(api_key: str, filters: dict[str, str], limit: int = 20) -> list[dict]:
+    query_items: dict[str, str] = {
+        "api-key": api_key,
+        "format": "json",
+        "limit": str(limit),
+    }
+    for fk, fv in filters.items():
+        if fv:
+            query_items[f"filters[{fk}]"] = fv
+    url = f"https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?{urlencode(query_items)}"
+    payload = _urlopen_json(url, timeout=10.0)
+    records = payload.get("records")
+    return records if isinstance(records, list) else []
+
+
+def _parse_agmarknet_rows(rows: list[dict], fallback_state: str, scope: str) -> tuple[list[dict], list[float]]:
+    parsed_rows: list[dict] = []
+    modal_vals: list[float] = []
+    for row in rows[:8]:
+        try:
+            modal_qtl = float(row.get("modal_price", 0))
+            min_qtl = float(row.get("min_price", 0))
+            max_qtl = float(row.get("max_price", 0))
+        except (TypeError, ValueError):
+            continue
+        if modal_qtl <= 0:
+            continue
+        modal_kg = round(modal_qtl / 100.0, 2)
+        modal_vals.append(modal_kg)
+        parsed_rows.append(
+            {
+                "market": row.get("market") or "Mandi",
+                "district": row.get("district") or "",
+                "state": row.get("state") or fallback_state,
+                "commodity": row.get("commodity") or "",
+                "variety": row.get("variety") or "",
+                "arrival_date": row.get("arrival_date") or "",
+                "modal_price_per_kg": modal_kg,
+                "min_price_per_kg": round(min_qtl / 100.0, 2) if min_qtl > 0 else None,
+                "max_price_per_kg": round(max_qtl / 100.0, 2) if max_qtl > 0 else None,
+                "scope": scope,
+            }
+        )
+    return parsed_rows, modal_vals
+
+
+@app.get("/api/market/prices")
+def read_government_market_prices(
+    crop: str = Query(default="tomato", max_length=60),
+    state: str = Query(default="Tamil Nadu", max_length=60),
+):
+    """
+    Read-only Indian Government Mandi (Agmarknet / data.gov.in) price lookup.
+    Reads SMARTPOLY_GOV_MARKET_API_KEY from environment or local .env; never
+    fabricates prices when unconfigured or unreachable.
+    """
+    api_key = _read_optional_secret("SMARTPOLY_GOV_MARKET_API_KEY")
+    crop_key = crop.strip().lower()
+    aliases = _GOV_COMMODITY_ALIASES.get(crop_key, [crop.strip() or "Tomato"])
+    primary_commodity = aliases[0].title() if aliases[0].islower() else aliases[0]
+    official_links = [
+        {"name": "Agmarknet Portal (Govt. of India)", "url": "https://agmarknet.gov.in/"},
+        {"name": "e-NAM National Market Trade Data", "url": "https://enam.gov.in/web/dashboard/trade-data"},
+    ]
+
+    if not api_key:
+        return {
+            "configured": False,
+            "status": "UNAVAILABLE",
+            "provider": "Agmarknet / data.gov.in",
+            "commodity": primary_commodity,
+            "state": state,
+            "average_modal_price_per_kg": None,
+            "records": [],
+            "official_links": official_links,
+            "message": "Government API key (SMARTPOLY_GOV_MARKET_API_KEY) not configured on server.",
+        }
+
+    cache_key = (crop_key, state.strip().lower())
+    now_ts = time.monotonic()
+    cached = _MARKET_PRICE_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < _MARKET_CACHE_TTL_SEC:
+        return cached[1]
+
+    try:
+        # 1. Try direct state + primary commodity filter
+        raw_rows = _fetch_agmarknet_raw(api_key, {"state": state, "commodity": primary_commodity}, limit=12)
+        scope = "State Mandi"
+
+        # 2. If empty, scan up to 100 state rows locally to catch Agmarknet naming variations
+        if not raw_rows:
+            state_rows = _fetch_agmarknet_raw(api_key, {"state": state}, limit=100)
+            raw_rows = [
+                r for r in state_rows
+                if any(al in str(r.get("commodity", "")).lower() for al in aliases)
+            ]
+
+        # 3. If still empty in selected state today, fall back cleanly to national Agmarknet records
+        if not raw_rows:
+            for al in aliases[:2]:
+                cand = al.title() if al.islower() else al
+                nat_rows = _fetch_agmarknet_raw(api_key, {"commodity": cand}, limit=12)
+                if nat_rows:
+                    raw_rows = nat_rows
+                    scope = "National Mandi"
+                    break
+
+        parsed_rows, modal_vals = _parse_agmarknet_rows(raw_rows, state, scope)
+        avg_kg = round(sum(modal_vals) / len(modal_vals), 2) if modal_vals else None
+        result = {
+            "configured": True,
+            "status": "OK" if parsed_rows else "NO_RECORDS",
+            "provider": "Agmarknet / data.gov.in",
+            "commodity": (parsed_rows[0]["commodity"] if parsed_rows else primary_commodity),
+            "state": state,
+            "scope": scope if parsed_rows else None,
+            "average_modal_price_per_kg": avg_kg,
+            "records": parsed_rows,
+            "official_links": official_links,
+            "message": "" if parsed_rows else f"No daily mandi records returned today for {primary_commodity}.",
+        }
+        if parsed_rows:
+            _MARKET_PRICE_CACHE[cache_key] = (now_ts, result)
+        return result
+    except HTTPError as exc:
+        return {
+            "configured": True,
+            "status": "UNAVAILABLE",
+            "provider": "Agmarknet / data.gov.in",
+            "commodity": primary_commodity,
+            "state": state,
+            "average_modal_price_per_kg": None,
+            "records": [],
+            "official_links": official_links,
+            "message": f"Government mandi API rejected request (HTTP {exc.code}). Verify API key quota.",
+        }
+    except (URLError, TimeoutError, ValueError, KeyError):
+        return {
+            "configured": True,
+            "status": "UNAVAILABLE",
+            "provider": "Agmarknet / data.gov.in",
+            "commodity": primary_commodity,
+            "state": state,
+            "average_modal_price_per_kg": None,
+            "records": [],
+            "official_links": official_links,
+            "message": "Government mandi feed unreachable or timed out.",
+        }
 
 
 def _build_fan_prediction_response(

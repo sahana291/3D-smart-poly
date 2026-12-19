@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import AdminResetControl from '../AdminResetControl';
 
 function formatNumber(value, decimals = 2) {
@@ -35,6 +35,8 @@ export default function RoseTelemetryPanel({
   onClearResetError,
   onResetSimulation,
 }) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
   const isDisconnected = connectionState === 'disconnected';
   const isConnecting = connectionState === 'connecting';
   const mode = systemStatus?.mode || sensorData?.mode || 'SIMULATION';
@@ -65,119 +67,138 @@ export default function RoseTelemetryPanel({
   const stageName = getRoseStageName(growthProgress01);
 
   return (
-    <aside className="telemetry-panel" aria-label="SMARTPOLY Rose Digital Twin Telemetry">
-      <div className="telemetry-header">
-        <span className="telemetry-title">SMARTPOLY · ROSE</span>
-        <span className={`telemetry-badge ${statusVariant}`}>
-          <span className="telemetry-dot" aria-hidden="true" />
-          {statusLabel}
-        </span>
-      </div>
-
-      <dl className="telemetry-grid">
-        <div className="telemetry-row">
-          <dt className="telemetry-label">TEMPERATURE</dt>
-          <dd className="telemetry-value">
-            {hasReading ? formatNumber(sensorData.temperature, 2) : '--'}
-            <span className="telemetry-unit">°C</span>
-          </dd>
-        </div>
-
-        <div className="telemetry-row">
-          <dt className="telemetry-label">AIR HUMIDITY</dt>
-          <dd className="telemetry-value">
-            {hasReading ? formatNumber(sensorData.humidity, 2) : '--'}
-            <span className="telemetry-unit">%</span>
-          </dd>
-        </div>
-
-        <div className="telemetry-row">
-          <dt className="telemetry-label">LIGHT INTENSITY</dt>
-          <dd className="telemetry-value">
-            {hasReading ? formatInteger(sensorData.light_intensity) : '--'}
-            <span className="telemetry-unit">lux</span>
-          </dd>
-        </div>
-
-        <div className="telemetry-row">
-          <dt className="telemetry-label">SOIL MOISTURE</dt>
-          <dd className="telemetry-value">
-            {hasReading ? formatNumber(sensorData.soil_moisture, 2) : '--'}
-            <span className="telemetry-unit">%</span>
-          </dd>
-        </div>
-
-        <div className="telemetry-row telemetry-row-fan">
-          <dt className="telemetry-label">
-            EXHAUST FAN
-            <span className="telemetry-sublabel">
-              {isDisconnected
-                ? 'CONNECTION UNAVAILABLE'
-                : !hasReading
-                  ? '--'
-                  : fanControl?.prediction === 'ON' && !fanActive
-                    ? 'PENDING · RELAY NOT CONFIRMED'
-                    : fanActive
-                      ? 'VENTILATION ACTIVE'
-                      : 'VENTILATION INACTIVE'}
-            </span>
-          </dt>
-          <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>
-            {hasReading ? fanStatus : '--'}
-          </dd>
-        </div>
-      </dl>
-
-      <div className="growth-section">
-        <div className="growth-header">
-          <span className="telemetry-label">3D ROSE GROWTH</span>
-          <span className="growth-sim-tag">
-            {isPreviewMode ? 'STAGE PREVIEW' : 'LIVE · SIMULATED'}
+    <aside className="canopy-overlay-wrap" aria-label="SMARTPOLY Rose Digital Twin Telemetry">
+      <div className="canopy-glass-pill">
+        <div className="canopy-pill-copy">
+          <span className="canopy-pill-title">Rose Greenhouse</span>
+          <span className={`canopy-pill-status ${statusVariant}`}>
+            <span className="telemetry-dot" aria-hidden="true" />
+            {statusLabel} · {stageName} ({pct}%)
           </span>
         </div>
 
-        <div className="growth-stage-row">
-          <span className="growth-stage-name">{stageName}</span>
-          <span className="growth-metrics">{pct}%</span>
-        </div>
-
-        <div className="growth-bar-track" aria-hidden="true">
-          <div className="growth-bar-fill" style={{ width: `${pct}%` }} />
-        </div>
-
-        <input
-          type="range"
-          min="0"
-          max="100"
-          value={pct}
-          onChange={(e) => {
-            if (!isPreviewMode) onTogglePreviewMode(true);
-            onScrubProgress(Number(e.target.value) / 100);
-          }}
-          className="rp-hud-slider"
-          aria-label="Preview 3D Rose Growth Stage"
-          title="Drag to inspect real-life Rose stages in 3D (Seedling → Vegetative → Bud → Flowering → Harvest)"
-        />
-
-        <div className="growth-footer">
-          <button
-            type="button"
-            className="growth-reset-btn"
-            onClick={() => onTogglePreviewMode(!isPreviewMode)}
-          >
-            {isPreviewMode ? 'SYNC LIVE' : 'PREVIEW STAGES'}
-          </button>
-          <AdminResetControl
-            disabled={isDisconnected}
-            isResetting={isResetting}
-            resetRequiresAuth={resetRequiresAuth}
-            resetError={resetError}
-            onClearResetError={onClearResetError}
-            onBeforeReset={() => onTogglePreviewMode(false)}
-            onResetSimulation={onResetSimulation}
-          />
-        </div>
+        <button
+          type="button"
+          className={`canopy-pill-chevron ${drawerOpen ? 'is-open' : ''}`}
+          onClick={() => setDrawerOpen((v) => !v)}
+          aria-expanded={drawerOpen}
+          aria-label="Toggle Rose live telemetry and growth controls"
+          title="Inspect Rose telemetry & growth stage slider"
+        >
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <path d="M6 4l4 4-4 4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
+
+      {drawerOpen && (
+        <div className="telemetry-panel canopy-glass-drawer">
+          <dl className="telemetry-grid">
+            <div className="telemetry-row">
+              <dt className="telemetry-label">TEMPERATURE</dt>
+              <dd className="telemetry-value">
+                {hasReading ? formatNumber(sensorData.temperature, 2) : '--'}
+                <span className="telemetry-unit">°C</span>
+              </dd>
+            </div>
+
+            <div className="telemetry-row">
+              <dt className="telemetry-label">AIR HUMIDITY</dt>
+              <dd className="telemetry-value">
+                {hasReading ? formatNumber(sensorData.humidity, 2) : '--'}
+                <span className="telemetry-unit">%</span>
+              </dd>
+            </div>
+
+            <div className="telemetry-row">
+              <dt className="telemetry-label">LIGHT INTENSITY</dt>
+              <dd className="telemetry-value">
+                {hasReading ? formatInteger(sensorData.light_intensity) : '--'}
+                <span className="telemetry-unit">lux</span>
+              </dd>
+            </div>
+
+            <div className="telemetry-row">
+              <dt className="telemetry-label">SOIL MOISTURE</dt>
+              <dd className="telemetry-value">
+                {hasReading ? formatNumber(sensorData.soil_moisture, 2) : '--'}
+                <span className="telemetry-unit">%</span>
+              </dd>
+            </div>
+
+            <div className="telemetry-row telemetry-row-fan">
+              <dt className="telemetry-label">
+                EXHAUST FAN
+                <span className="telemetry-sublabel">
+                  {isDisconnected
+                    ? 'CONNECTION UNAVAILABLE'
+                    : !hasReading
+                      ? '--'
+                      : fanControl?.prediction === 'ON' && !fanActive
+                        ? 'PENDING · RELAY NOT CONFIRMED'
+                        : fanActive
+                          ? 'VENTILATION ACTIVE'
+                          : 'VENTILATION INACTIVE'}
+                </span>
+              </dt>
+              <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>
+                {hasReading ? fanStatus : '--'}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="growth-section">
+            <div className="growth-header">
+              <span className="telemetry-label">3D ROSE GROWTH</span>
+              <span className="growth-sim-tag">
+                {isPreviewMode ? 'STAGE PREVIEW' : 'LIVE · SIMULATED'}
+              </span>
+            </div>
+
+            <div className="growth-stage-row">
+              <span className="growth-stage-name">{stageName}</span>
+              <span className="growth-metrics">{pct}%</span>
+            </div>
+
+            <div className="growth-bar-track" aria-hidden="true">
+              <div className="growth-bar-fill" style={{ width: `${pct}%` }} />
+            </div>
+
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={pct}
+              onChange={(e) => {
+                if (!isPreviewMode) onTogglePreviewMode(true);
+                onScrubProgress(Number(e.target.value) / 100);
+              }}
+              className="rp-hud-slider"
+              aria-label="Preview 3D Rose Growth Stage"
+              title="Drag to inspect real-life Rose stages in 3D (Seedling → Vegetative → Bud → Flowering → Harvest)"
+            />
+
+            <div className="growth-footer">
+              <button
+                type="button"
+                className="growth-reset-btn"
+                onClick={() => onTogglePreviewMode(!isPreviewMode)}
+              >
+                {isPreviewMode ? 'SYNC LIVE' : 'PREVIEW STAGES'}
+              </button>
+              <AdminResetControl
+                disabled={isDisconnected}
+                isResetting={isResetting}
+                resetRequiresAuth={resetRequiresAuth}
+                resetError={resetError}
+                onClearResetError={onClearResetError}
+                onBeforeReset={() => onTogglePreviewMode(false)}
+                onResetSimulation={onResetSimulation}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

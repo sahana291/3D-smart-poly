@@ -12,6 +12,8 @@ import {
 } from '../../config/greenhouseMapping';
 import RoseSceneModel from './RoseSceneModel';
 import RoseTelemetryPanel from './RoseTelemetryPanel';
+import CanopyTemperatureCard from '../canopy/CanopyTemperatureCard';
+import CanopyOverviewKpis from '../canopy/CanopyOverviewKpis';
 
 class RoseErrorBoundary extends Component {
   constructor(props) {
@@ -233,7 +235,7 @@ function StudioLighting({ isOpen }) {
   );
 }
 
-export default function RoseGreenhouse3D({ telemetry }) {
+export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
   const stageRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
@@ -251,6 +253,7 @@ export default function RoseGreenhouse3D({ telemetry }) {
   const {
     connectionState,
     sensorData,
+    sensorHistory = [],
     systemStatus,
     plantGrowth,
     fanControl,
@@ -261,6 +264,26 @@ export default function RoseGreenhouse3D({ telemetry }) {
     clearResetError,
     resetSimulation,
   } = telemetry;
+
+  const formattedDate = useMemo(() => {
+    const raw = sensorData?.timestamp;
+    try {
+      const d = raw ? new Date(raw) : new Date();
+      if (Number.isNaN(d.getTime())) return 'Live Monitoring';
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch {
+      return 'Live Monitoring';
+    }
+  }, [sensorData?.timestamp]);
+
+  const jumpToRoseSensors = useCallback(() => {
+    if (onOpenAnalytics) {
+      onOpenAnalytics();
+      return;
+    }
+    const el = document.getElementById('rose-sensors');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [onOpenAnalytics]);
 
   const liveProgress01 =
     connectionState === 'connected' && typeof plantGrowth?.growth_percentage === 'number'
@@ -313,86 +336,119 @@ export default function RoseGreenhouse3D({ telemetry }) {
   }, []);
 
   return (
-    <main
-      ref={stageRef}
-      className={`fullscreen-stage ${isFullscreen ? 'is-fullscreen' : ''}`}
-      aria-label="SMARTPOLY Rose 3D Digital Twin Viewport"
-    >
-      {!glbLoaded && (
-        <div className="stage-loading" role="status" aria-live="polite">
-          <div className="spinner-rect" />
-          <span>LOADING ROSE DIGITAL TWIN...</span>
-        </div>
-      )}
+    <section className="canopy-overview-section" aria-label="SMARTPOLY Rose Greenhouse Overview">
+      <div className="canopy-hero-split">
+        <div className="canopy-hero-left">
+          <div className="canopy-meta-bar">
+            <span className="canopy-kicker">GREENHOUSE OPERATIONS · ROSE</span>
+            <span className="canopy-date">{formattedDate}</span>
+          </div>
 
-      {glbError && (
-        <div className="stage-error" role="alert">
-          <span>{glbError}</span>
-        </div>
-      )}
+          <h1 className="canopy-hero-h1">Cool-climate balance.</h1>
+          <p className="canopy-hero-sub">
+            Track SHT31 air heat, relative humidity, BH1750 light exposure, substrate moisture, and bloom growth stages.
+          </p>
 
-      <Canvas
-        shadows="soft"
-        dpr={[1, 2]}
-        camera={{
-          fov: CAMERA_FOV,
-          near: 0.02,
-          far: 40,
-        }}
-      >
-        <color attach="background" args={['#F4F3ED']} />
-        <StudioLighting isOpen={isOpen} />
-
-        <RoseErrorBoundary onError={handleError}>
-          <RoseSceneModel
-            isOpen={isOpen}
-            fanStatus={fanStatus}
-            growthProgress={activeGrowthProgress01}
-            onInitialLoaded={handleInitialLoaded}
-            onBoundsChange={handleBoundsChange}
-            onError={handleError}
+          <CanopyTemperatureCard
+            sensorData={sensorData}
+            sensorHistory={sensorHistory}
+            connectionState={connectionState}
+            targetMin={15}
+            targetMax={25}
+            targetLabel="Rose Optimum"
+            onInspectDetail={jumpToRoseSensors}
           />
-        </RoseErrorBoundary>
+        </div>
 
-        <RoseCameraController boundsInfo={boundsInfo} resetSignal={resetSignal} />
-      </Canvas>
-
-      <RoseTelemetryPanel
-        connectionState={connectionState}
-        sensorData={sensorData}
-        systemStatus={systemStatus}
-        fanControl={fanControl}
-        fanStatus={fanStatus}
-        growthProgress01={activeGrowthProgress01}
-        isPreviewMode={isPreviewMode}
-        onTogglePreviewMode={setIsPreviewMode}
-        onScrubProgress={setPreviewProgress01}
-        isResetting={isResetting}
-        resetRequiresAuth={resetRequiresAuth}
-        resetError={resetError}
-        onClearResetError={clearResetError}
-        onResetSimulation={resetSimulation}
-      />
-
-      <div className="controls-bottom-left" role="group" aria-label="Camera Controls">
-        <button type="button" className="minimal-btn" onClick={handleResetCamera}>
-          RESET CAMERA
-        </button>
-        <button type="button" className="minimal-btn" onClick={handleToggleFullscreen}>
-          {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
-        </button>
-      </div>
-
-      <div className="controls-bottom-right">
-        <button
-          type="button"
-          className={`state-toggle-btn ${isOpen ? 'is-open' : ''}`}
-          onClick={handleToggleOpen}
-          aria-pressed={isOpen}
+        <main
+          ref={stageRef}
+          className={`canopy-stage-frame ${isFullscreen ? 'is-fullscreen' : ''}`}
+          aria-label="SMARTPOLY Rose 3D Digital Twin Viewport"
         >
-          {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
-        </button>
+          {!glbLoaded && (
+            <div className="stage-loading" role="status" aria-live="polite">
+              <div className="spinner-rect" />
+              <span>LOADING ROSE DIGITAL TWIN...</span>
+            </div>
+          )}
+
+          {glbError && (
+            <div className="stage-error" role="alert">
+              <span>{glbError}</span>
+            </div>
+          )}
+
+          <Canvas
+            shadows="soft"
+            dpr={[1, 2]}
+            camera={{
+              fov: CAMERA_FOV,
+              near: 0.02,
+              far: 40,
+            }}
+          >
+            <color attach="background" args={['#EBF2F4']} />
+            <StudioLighting isOpen={isOpen} />
+
+            <RoseErrorBoundary onError={handleError}>
+              <RoseSceneModel
+                isOpen={isOpen}
+                fanStatus={fanStatus}
+                growthProgress={activeGrowthProgress01}
+                onInitialLoaded={handleInitialLoaded}
+                onBoundsChange={handleBoundsChange}
+                onError={handleError}
+              />
+            </RoseErrorBoundary>
+
+            <RoseCameraController boundsInfo={boundsInfo} resetSignal={resetSignal} />
+          </Canvas>
+
+          <RoseTelemetryPanel
+            connectionState={connectionState}
+            sensorData={sensorData}
+            systemStatus={systemStatus}
+            fanControl={fanControl}
+            fanStatus={fanStatus}
+            growthProgress01={activeGrowthProgress01}
+            isPreviewMode={isPreviewMode}
+            onTogglePreviewMode={setIsPreviewMode}
+            onScrubProgress={setPreviewProgress01}
+            isResetting={isResetting}
+            resetRequiresAuth={resetRequiresAuth}
+            resetError={resetError}
+            onClearResetError={clearResetError}
+            onResetSimulation={resetSimulation}
+          />
+
+          <div className="canopy-stage-controls-left" role="group" aria-label="Camera Controls">
+            <button type="button" className="canopy-glass-btn" onClick={handleResetCamera}>
+              RESET CAMERA
+            </button>
+            <button type="button" className="canopy-glass-btn" onClick={handleToggleFullscreen}>
+              {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
+            </button>
+          </div>
+
+          <div className="canopy-stage-controls-right">
+            <button
+              type="button"
+              className={`canopy-toggle-pill ${isOpen ? 'is-open' : ''}`}
+              onClick={handleToggleOpen}
+              aria-pressed={isOpen}
+            >
+              {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
+            </button>
+          </div>
+        </main>
       </div>
-    </main>
+
+      <CanopyOverviewKpis
+        sensorData={sensorData}
+        connectionState={connectionState}
+        fanStatus={fanStatus}
+        onJumpToSection={jumpToRoseSensors}
+      />
+    </section>
   );
 }

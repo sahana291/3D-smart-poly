@@ -1,0 +1,309 @@
+import React, { useEffect, useState } from 'react';
+import { RevenueBarChart } from '../components/visuals/TelemetryCharts';
+import { RoseEconomicsChart } from '../components/rose/RoseVisuals';
+
+const LIVE_MANDI_CROPS = [
+  { id: 'tomato', label: 'Tomato' },
+  { id: 'brinjal', label: 'Brinjal' },
+  { id: 'chilli', label: 'Green Chilli' },
+  { id: 'okra', label: 'Okra (Bhindi)' },
+  { id: 'cucumber', label: 'Cucumber' },
+  { id: 'spinach', label: 'Spinach' },
+  { id: 'tulsi', label: 'Tulsi' },
+];
+
+const SAMPLE_ROSE_ECONOMICS = {
+  openField: {
+    setup: 150000,
+    opex: 120000,
+    gross: 400000,
+    net: 280000,
+    yieldLabel: '~4.0 lakh flowers / acre / yr',
+    priceLabel: '₹1.00 / flower (avg)',
+  },
+  polyhouse: {
+    setup: 5080000,
+    opex: 550000,
+    gross: 2160000,
+    net: 1610000,
+    yieldLabel: '~3.6 lakh stems / acre / yr',
+    priceLabel: '₹6.00 / stem (avg)',
+  },
+};
+
+const AGRICULTURAL_SOURCES = [
+  {
+    institution: 'Tamil Nadu Agricultural University (TNAU)',
+    title: 'Agritech Portal — Medicinal Crops (Tulsi) & Floriculture (Rose)',
+    url: 'https://agritech.tnau.ac.in/horticulture/horti_medicinal_crops_tulsi.html',
+    urlLabel: 'agritech.tnau.ac.in',
+  },
+  {
+    institution: 'Open Government Data India (Agmarknet)',
+    title: 'Current Daily Price of Commodities across Indian Mandis',
+    url: 'https://agmarknet.gov.in/',
+    urlLabel: 'agmarknet.gov.in',
+  },
+  {
+    institution: 'National Horticulture Board (NHB)',
+    title: 'Polyhouse Cost Norms & Protected Cultivation Benchmarks',
+    url: 'https://nhb.gov.in/',
+    urlLabel: 'nhb.gov.in',
+  },
+];
+
+export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
+  const isRose = crop === 'rose';
+  const fetchMarketPrice = telemetry?.fetchMarketPrice;
+
+  const [mandiCrop, setMandiCrop] = useState('tomato');
+  const [mandiState, setMandiState] = useState('Tamil Nadu');
+  const [mandiData, setMandiData] = useState(null);
+  const [loadingMandi, setLoadingMandi] = useState(false);
+
+  const loadMandi = async (targetCrop, targetState) => {
+    if (!fetchMarketPrice) return;
+    setLoadingMandi(true);
+    try {
+      const res = await fetchMarketPrice(targetCrop, targetState);
+      setMandiData(res);
+    } finally {
+      setLoadingMandi(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMandi(mandiCrop, mandiState);
+  }, [mandiCrop, mandiState]);
+
+  const mandiOk = mandiData?.status === 'OK' && mandiData.records?.length > 0;
+
+  return (
+    <main className="canopy-subpage" aria-label="Cultivation Economics Overview">
+      <div className="sp-container">
+        <div className="canopy-page-head">
+          <div>
+            <span className="sp-eyebrow">
+              {isRose ? 'ROSE · 1-ACRE BENCHMARK & LIVE MANDI' : 'TULSI · 1-ACRE BENCHMARK & LIVE MANDI'}
+            </span>
+            <h1 className="canopy-sub-h1">{isRose ? 'Rose Economics' : 'Tulsi Economics'}</h1>
+          </div>
+        </div>
+
+        {/* Live Government Mandi Benchmark Panel (Automated via Backend Agmarknet Key) */}
+        <section className="sp-panel">
+          <div className="sp-panel-head">
+            <div>
+              <h2 className="sp-h3">Live Government Mandi Prices (Agmarknet / data.gov.in)</h2>
+              <span className="sp-panel-meta">
+                {mandiOk
+                  ? `${mandiData.commodity} · ${mandiData.scope || mandiState}`
+                  : mandiData?.message || 'Daily wholesale modal prices in ₹/kg'}
+              </span>
+            </div>
+
+            <div className="afi-head-controls">
+              <select
+                aria-label="Mandi Commodity"
+                value={mandiCrop}
+                onChange={(e) => setMandiCrop(e.target.value)}
+                className="afi-inline-select"
+              >
+                {LIVE_MANDI_CROPS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Mandi State"
+                value={mandiState}
+                onChange={(e) => setMandiState(e.target.value)}
+                className="afi-inline-select"
+              >
+                {['Tamil Nadu', 'Karnataka', 'Kerala', 'Andhra Pradesh', 'Maharashtra'].map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="afi-btn-outline"
+                onClick={() => loadMandi(mandiCrop, mandiState)}
+                disabled={loadingMandi}
+              >
+                {loadingMandi ? 'Syncing...' : 'Sync Mandi'}
+              </button>
+            </div>
+          </div>
+
+          {mandiOk ? (
+            <div className="afi-govt-strip">
+              <div className="afi-govt-avg">
+                <span>LIVE AVG MODAL RATE ({mandiData.commodity.toUpperCase()})</span>
+                <strong>₹{mandiData.average_modal_price_per_kg} / kg</strong>
+                <small>{mandiData.records[0]?.arrival_date || 'Latest mandi arrival'}</small>
+              </div>
+              <div className="afi-govt-markets">
+                {mandiData.records.slice(0, 4).map((rec, i) => (
+                  <div key={`${rec.market}-${i}`} className="afi-mandi-chip">
+                    <span>{rec.market} ({rec.state})</span>
+                    <strong>₹{rec.modal_price_per_kg}/kg</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="afi-govt-links-bar">
+              <div className="afi-govt-msg">
+                <strong>Mandi Feed Status:</strong>{' '}
+                {mandiData?.configured
+                  ? mandiData?.message || 'No live mandi upload found right now from data.gov.in.'
+                  : 'Waiting for backend SMARTPOLY_GOV_MARKET_API_KEY configuration.'}
+              </div>
+              <div className="afi-govt-portals">
+                <a href="https://agmarknet.gov.in/" target="_blank" rel="noreferrer" className="afi-btn-terracotta-ghost">
+                  Agmarknet Portal ↗
+                </a>
+                <a href="https://enam.gov.in/web/dashboard/trade-data" target="_blank" rel="noreferrer" className="afi-btn-terracotta-ghost">
+                  e-NAM Portal ↗
+                </a>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {!isRose ? (
+          <div className="sp-econ-grid">
+            <div className="sp-panel sp-econ-left">
+              <div className="sp-panel-head">
+                <div>
+                  <h2 className="sp-h3">Sample 1-Acre Tulsi Economics</h2>
+                  <span className="sp-panel-meta">Published TNAU 1-acre reference</span>
+                </div>
+                <span className="sp-badge-tone is-green">TULSI · 1 ACRE</span>
+              </div>
+
+              <div className="sp-econ-kpis">
+                <div className="sp-econ-kpi is-green">
+                  <span className="sp-econ-lbl">GROSS REVENUE</span>
+                  <span className="sp-econ-num">₹90,000</span>
+                  <span className="sp-econ-sub">15,000 kg × ₹6 / kg</span>
+                </div>
+
+                <div className="sp-econ-kpi is-coral">
+                  <span className="sp-econ-lbl">EXPENSES</span>
+                  <span className="sp-econ-num">₹5,425</span>
+                  <span className="sp-econ-sub">Reported annual cost</span>
+                </div>
+
+                <div className="sp-econ-kpi is-emerald">
+                  <span className="sp-econ-lbl">NET INCOME</span>
+                  <span className="sp-econ-num">₹84,575</span>
+                  <span className="sp-econ-sub">15,000 kg / acre / yr</span>
+                </div>
+              </div>
+
+              <div className="sp-sample-ledger">
+                <div className="sp-sample-row">
+                  <span>Average Field Yield (TNAU)</span>
+                  <strong>10,000 – 20,000 kg / ha / year</strong>
+                </div>
+                <div className="sp-sample-row">
+                  <span>Harvest Window</span>
+                  <strong>~90 days · Ratoon every ~65–75 days</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="sp-panel sp-econ-right">
+              <div className="sp-panel-head">
+                <h3 className="sp-h3">Tulsi Revenue vs Expenses</h3>
+                <span className="sp-badge-tone is-green">TNAU SAMPLE</span>
+              </div>
+
+              <RevenueBarChart
+                grossRevenue={90000}
+                expenses={5425}
+                netProfit={84575}
+                showHistoricalOverlay={false}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="sp-econ-grid">
+            <div className="sp-panel sp-econ-left">
+              <div className="sp-panel-head">
+                <div>
+                  <h2 className="sp-h3">Sample 1-Acre Rose Comparison</h2>
+                  <span className="sp-panel-meta">Open-field vs protected polyhouse</span>
+                </div>
+                <span className="sp-badge-tone is-green">ROSE · 1 ACRE</span>
+              </div>
+
+              <div className="rp-econ-compare-kpis">
+                <div className="rp-econ-col-kpi is-blue">
+                  <span className="sp-econ-lbl">OPEN-FIELD ANNUAL NET</span>
+                  <span className="sp-econ-num">₹2.80 L</span>
+                  <span className="sp-econ-sub">Setup ₹1.50 L · Gross ₹4.00 L</span>
+                </div>
+                <div className="rp-econ-col-kpi is-emerald">
+                  <span className="sp-econ-lbl">POLYHOUSE ANNUAL NET</span>
+                  <span className="sp-econ-num">₹16.10 L</span>
+                  <span className="sp-econ-sub">Setup ₹50.80 L · Gross ₹21.60 L</span>
+                </div>
+              </div>
+
+              <div className="sp-sample-ledger">
+                <div className="sp-sample-row">
+                  <span>Open-Field Yield &amp; Price</span>
+                  <strong>{SAMPLE_ROSE_ECONOMICS.openField.yieldLabel} · {SAMPLE_ROSE_ECONOMICS.openField.priceLabel}</strong>
+                </div>
+                <div className="sp-sample-row">
+                  <span>Polyhouse Yield &amp; Price</span>
+                  <strong>{SAMPLE_ROSE_ECONOMICS.polyhouse.yieldLabel} · {SAMPLE_ROSE_ECONOMICS.polyhouse.priceLabel}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="sp-panel sp-econ-right">
+              <RoseEconomicsChart
+                openField={SAMPLE_ROSE_ECONOMICS.openField}
+                polyhouse={SAMPLE_ROSE_ECONOMICS.polyhouse}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="sp-panel sp-table-panel">
+          <div className="sp-panel-head">
+            <h3 className="sp-h3">Agricultural Reference Sources</h3>
+          </div>
+          <table className="sp-table">
+            <thead>
+              <tr>
+                <th>INSTITUTION</th>
+                <th>REFERENCE TITLE</th>
+                <th>PORTAL</th>
+              </tr>
+            </thead>
+            <tbody>
+              {AGRICULTURAL_SOURCES.map((src) => (
+                <tr key={src.url}>
+                  <td className="sp-td-key">{src.institution}</td>
+                  <td>{src.title}</td>
+                  <td>
+                    <a href={src.url} target="_blank" rel="noreferrer" className="sp-link">
+                      {src.urlLabel} ↗
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  );
+}
