@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request as UrlRequest, urlopen
@@ -58,6 +59,7 @@ from database import (
 )
 from growth_simulator import FAN_ACTIVATION_DELAY_SECONDS, GROWTH_STAGES
 from simulation_runner import SIMULATION_INTERVAL_SECONDS, SimulationEngine
+from smartpoly_assistant import generate_assistant_response
 
 logger = logging.getLogger("smartpoly.api")
 if not logger.handlers:
@@ -101,8 +103,10 @@ _SIMULATOR_LOOP_LOCK = threading.Lock()
 _SIMULATOR_ACTIVE = False
 
 MAX_REQUEST_BODY_BYTES = 4096
+CHAT_MAX_REQUEST_BODY_BYTES = 12288
 READ_RATE_LIMIT_PER_MIN = max(30, int(os.environ.get("SMARTPOLY_READ_RATE_LIMIT", "240")))
 WRITE_RATE_LIMIT_PER_MIN = max(1, int(os.environ.get("SMARTPOLY_WRITE_RATE_LIMIT", "5")))
+CHAT_RATE_LIMIT_PER_MIN = max(10, int(os.environ.get("SMARTPOLY_CHAT_RATE_LIMIT", "30")))
 AUTH_FAIL_LIMIT_PER_5MIN = 10
 AUTH_LOCKOUT_SECONDS = 300
 
@@ -293,21 +297,26 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
 
     client_ip = _extract_client_ip(request)
     is_write = request.method not in ("GET", "HEAD", "OPTIONS")
+    is_chat_route = request.url.path == "/api/assistant/chat"
+    max_body_bytes = CHAT_MAX_REQUEST_BODY_BYTES if is_chat_route else MAX_REQUEST_BODY_BYTES
 
     # Enforce request size limit before reading body
     content_length = request.headers.get("content-length")
     if content_length is not None:
         try:
-            if int(content_length) > MAX_REQUEST_BODY_BYTES:
+            if int(content_length) > max_body_bytes:
                 return JSONResponse(status_code=413, content={"detail": "Request payload too large."})
         except ValueError:
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
 
     if is_write:
         body = await request.body()
-        if len(body) > MAX_REQUEST_BODY_BYTES:
+        if len(body) > max_body_bytes:
             return JSONResponse(status_code=413, content={"detail": "Request payload too large."})
-        allowed, retry_after = _rate_limiter.check_hit(f"write:{client_ip}", WRITE_RATE_LIMIT_PER_MIN, 60.0)
+        if is_chat_route:
+            allowed, retry_after = _rate_limiter.check_hit(f"chat:{client_ip}", CHAT_RATE_LIMIT_PER_MIN, 60.0)
+        else:
+            allowed, retry_after = _rate_limiter.check_hit(f"write:{client_ip}", WRITE_RATE_LIMIT_PER_MIN, 60.0)
     else:
         allowed, retry_after = _rate_limiter.check_hit(f"read:{client_ip}", READ_RATE_LIMIT_PER_MIN, 60.0)
 
@@ -448,6 +457,21 @@ class HardwareTelemetryRequest(BaseModel):
     soil_moisture: float
     light_intensity: float
     actual_fan_status: str = Field(default="OFF", max_length=8)
+
+
+class AssistantHistoryTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1500)
+
+
+class AssistantChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=600)
+    history: list[AssistantHistoryTurn] = Field(default_factory=list, max_length=10)
+    preferred_language: Literal["auto", "en", "ta"] = Field(default="auto")
 
 
 def _parse_utc(ts_value) -> datetime | None:
@@ -1158,3 +1182,98 @@ async def trigger_plant_growth_reset(request: Request):
         raise HTTPException(status_code=400, detail="Unexpected request body for reset operation.")
     reset_state = reset_plant_growth()
     return _format_growth(reset_state)
+
+
+@app.post("/api/assistant/chat")
+def chat_with_smartpoly_assistant(payload: AssistantChatRequest):
+    """
+    Domain-restricted SMARTPOLY AI Assistant endpoint.
+    Gathers current telemetry safely from SQLite/PostgreSQL without modifying
+    existing sensor/ML/DB state, enforces strict SMARTPOLY-only domain rules,
+    and keeps optional external AI keys strictly server-side.
+    """
+    telemetry_ctx: dict = {"data_status": "UNAVAILABLE", "latest": None, "growth": None, "fan_ml": None}
+    try:
+        snap = get_telemetry_snapshot(history_limit=0)
+        latest = snap.get("latest")
+        growth_row = snap.get("growth")
+        if latest:
+            mode, _source, sim_status, _ts, _age, _fan_active = _resolve_source_info(
+                latest, growth_row, meta=snap.get("meta")
+            )
+            if mode == "HARDWARE":
+                data_status = "HARDWARE LIVE"
+            elif sim_status == "RUNNING":
+                data_status = "SIMULATED LIVE"
+            elif sim_status == "STALE":
+                data_status = "SIMULATED (PAUSED / STALE)"
+            else:
+                data_status = "UNAVAILABLE"
+
+            fan_ml = None
+            if predict_fan_state is not None:
+                try:
+                    fan_ml = _build_fan_prediction_response(
+                        {
+                            "temperature": latest.get("temperature"),
+                            "humidity": latest.get("humidity"),
+                            "soil_moisture": latest.get("soil_moisture"),
+                            "light_intensity": latest.get("light"),
+                        },
+                        actual_fan_status=str(latest.get("fan_status", "OFF")).upper(),
+                        node_id=str(latest.get("node_id") or "ZONE_01"),
+                        persist_history=False,
+                    )
+                except Exception:
+                    fan_ml = None
+
+            telemetry_ctx = {
+                "data_status": data_status,
+                "mode": mode,
+                "latest": latest,
+                "growth": _format_growth(growth_row) if growth_row else None,
+                "fan_ml": fan_ml,
+            }
+        elif growth_row:
+            telemetry_ctx["growth"] = _format_growth(growth_row)
+    except Exception:
+        telemetry_ctx = {"data_status": "UNAVAILABLE", "latest": None, "growth": None, "fan_ml": None}
+
+    def _assistant_stress_lookup(crop_name: str):
+        try:
+            return _read_crop_advisory(crop_name)
+        except HTTPException:
+            if evaluate_crop_research_advisory is not None:
+                return evaluate_crop_research_advisory(
+                    crop=crop_name,
+                    temperature_c=None,
+                    humidity_pct=None,
+                    soil_moisture_pct=None,
+                    light_intensity_lux=None,
+                    bh1750_attached=False,
+                )
+            return None
+
+    def _assistant_weather_lookup():
+        try:
+            return read_weather_intelligence(
+                lat=11.0168,
+                lon=76.9558,
+                location="Coimbatore, Tamil Nadu",
+            )
+        except Exception:
+            return None
+
+    history_dicts = [{"role": h.role, "content": h.content} for h in payload.history]
+    return generate_assistant_response(
+        message=payload.message,
+        history=history_dicts,
+        telemetry_ctx=telemetry_ctx,
+        preferred_language=payload.preferred_language,
+        stress_evaluator=_assistant_stress_lookup,
+        market_price_lookup=lambda crop, state="Tamil Nadu": read_government_market_prices(
+            crop=crop,
+            state=state,
+        ),
+        weather_lookup=_assistant_weather_lookup,
+    )

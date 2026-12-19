@@ -5,6 +5,7 @@ import StressAndFanPage from './pages/StressAndFanPage';
 import RosePage from './pages/RosePage';
 import AiFarmingIntelligencePage from './pages/AiFarmingIntelligencePage';
 import EconomicsPage from './pages/EconomicsPage';
+import AssistantPage from './pages/AssistantPage';
 import { useSensorTelemetry } from './hooks/useSensorTelemetry';
 
 const HASH_TO_STATE = {
@@ -13,6 +14,7 @@ const HASH_TO_STATE = {
   '#stress-fan-ai': { page: 'stress-fan-ai' },
   '#ai-farming-intelligence': { page: 'ai-farming-intelligence' },
   '#economics': { page: 'economics' },
+  '#assistant': { page: 'assistant' },
   '#tulsi': { page: 'digital-twin', crop: 'tulsi' },
 };
 
@@ -134,6 +136,16 @@ export default function App() {
         </svg>
       ),
     },
+    {
+      id: 'assistant',
+      label: 'AI Assistant',
+      icon: (
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.8 3.2V13H6.5A2.5 2.5 0 0 1 4 10.5v-5Z" strokeLinejoin="round" />
+          <path d="M7.5 7.2h5M7.5 9.8h3.5" strokeLinecap="round" />
+        </svg>
+      ),
+    },
   ];
 
   return (
@@ -250,6 +262,9 @@ export default function App() {
         )}
         {activePage === 'economics' && (
           <EconomicsPage crop={greenhouseCrop} telemetry={telemetry} />
+        )}
+        {activePage === 'assistant' && (
+          <AssistantPage telemetry={telemetry} />
         )}
       </div>
     </div>

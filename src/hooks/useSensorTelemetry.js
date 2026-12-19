@@ -335,6 +335,45 @@ export function useSensorTelemetry() {
     }
   }, []);
 
+  const askAssistant = useCallback(async (message, history = [], preferredLanguage = 'auto') => {
+    const apiBase = apiBaseRef.current;
+    const trimmedHistory = (Array.isArray(history) ? history : [])
+      .slice(-8)
+      .map((item) => ({
+        role: item.role === 'assistant' ? 'assistant' : 'user',
+        content: String(item.content || '').slice(0, 1200),
+      }))
+      .filter((item) => item.content.length > 0);
+
+    try {
+      const res = await fetch(`${apiBase}/api/assistant/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: String(message || '').slice(0, 600),
+          history: trimmedHistory,
+          preferred_language: preferredLanguage,
+        }),
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          error: json?.detail || 'Assistant request failed.',
+        };
+      }
+      return { ok: true, data: json };
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        error: 'Unable to reach SMARTPOLY backend assistant service.',
+      };
+    }
+  }, []);
+
   const fanStatus =
     connectionState === 'connected' && sensorData?.fan_status === 'ON' ? 'ON' : 'OFF';
 
@@ -369,5 +408,6 @@ export function useSensorTelemetry() {
     runFanPrediction,
     fetchRegionWeather,
     fetchMarketPrice,
+    askAssistant,
   };
 }
