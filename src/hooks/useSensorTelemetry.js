@@ -2,8 +2,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const POLL_INTERVAL_MS = 2000;
 const WEATHER_REFRESH_MS = 300000;
+const WEATHER_DEDUPE_MS = 5000;
 const REQUEST_TIMEOUT_MS = 8000;
 const WEATHER_TIMEOUT_MS = 15000;
+const DIRECT_OPEN_METEO_TIMEOUT_MS = 10000;
+
+const WMO_WEATHER_LABELS = {
+  0: 'Clear sky',
+  1: 'Mainly clear',
+  2: 'Partly cloudy',
+  3: 'Overcast',
+  45: 'Fog',
+  48: 'Depositing rime fog',
+  51: 'Light drizzle',
+  53: 'Moderate drizzle',
+  55: 'Dense drizzle',
+  61: 'Slight rain',
+  63: 'Moderate rain',
+  65: 'Heavy rain',
+  80: 'Rain showers',
+  81: 'Moderate rain showers',
+  82: 'Violent rain showers',
+  95: 'Thunderstorm',
+};
+
+const WEATHER_UNAVAILABLE_FALLBACK = {
+  configured: true,
+  status: 'UNAVAILABLE',
+  provider: 'Open-Meteo / MET Norway',
+  message: 'Outdoor weather is temporarily unavailable. Please try again shortly.',
+  current: null,
+  forecast: [],
+};
 
 function getApiBase() {
   const configured = import.meta.env.VITE_API_BASE_URL;
@@ -78,6 +108,129 @@ async function fetchJsonEndpoint(url, timeoutMs = REQUEST_TIMEOUT_MS) {
   }
 }
 
+export function normalizeDirectOpenMeteoResponse(omData, locationLabel = 'Coimbatore, Tamil Nadu') {
+  if (!omData || typeof omData !== 'object' || !omData.current || typeof omData.current !== 'object') {
+    return null;
+  }
+  const cur = omData.current;
+  const temperatureC = toFiniteNumberOrNull(cur.temperature_2m);
+  if (temperatureC === null) return null;
+
+  const humidityPct = toFiniteNumberOrNull(cur.relative_humidity_2m);
+  const rawRain = toFiniteNumberOrNull(cur.rain) ?? toFiniteNumberOrNull(cur.precipitation);
+  const rainMm = rawRain !== null ? Math.round(rawRain * 100) / 100 : null;
+
+  const hourly = omData.hourly && typeof omData.hourly === 'object' ? omData.hourly : {};
+  const times = Array.isArray(hourly.time) ? hourly.time : [];
+  const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : [];
+  const hums = Array.isArray(hourly.relative_humidity_2m) ? hourly.relative_humidity_2m : [];
+  const probs = Array.isArray(hourly.precipitation_probability) ? hourly.precipitation_probability : [];
+
+  const curHourPrefix = typeof cur.time === 'string' ? cur.time.slice(0, 13) : '';
+  let hourIdx = 0;
+  if (curHourPrefix && times.length > 0) {
+    const matchedIdx = times.findIndex((ts) => typeof ts === 'string' && ts.startsWith(curHourPrefix));
+    if (matchedIdx >= 0) hourIdx = matchedIdx;
+  }
+
+  const rainProbabilityPct =
+    toFiniteNumberOrNull(probs[hourIdx]) ?? toFiniteNumberOrNull(probs[0]) ?? null;
+
+  const forecast = [];
+  for (let i = hourIdx; i < Math.min(times.length, hourIdx + 5); i += 1) {
+    const rawTime = typeof times[i] === 'string' ? times[i] : String(i);
+    forecast.push({
+      time: rawTime.length >= 5 ? rawTime.slice(-5) : rawTime,
+      temp_c: toFiniteNumberOrNull(temps[i]),
+      humidity_pct: toFiniteNumberOrNull(hums[i]),
+      rain_probability_pct: toFiniteNumberOrNull(probs[i]),
+      condition: 'Forecast',
+    });
+  }
+
+  const wmoCode = cur.weather_code;
+  const condition = WMO_WEATHER_LABELS[wmoCode] || 'Live Ambient';
+
+  return {
+    configured: true,
+    status: 'OK',
+    provider: 'Open-Meteo (Browser Fallback)',
+    api_requirement: 'Direct Open-Meteo fallback after backend weather unavailable.',
+    current: {
+      temperature_c: temperatureC,
+      humidity_pct: humidityPct,
+      rain_mm: rainMm,
+      rain_probability_pct: rainProbabilityPct,
+      condition,
+      location: String(locationLabel || 'Tamil Nadu'),
+    },
+    forecast,
+    cached: false,
+  };
+}
+
+export async function resolveRegionWeatherWithFallback({
+  apiBase = '',
+  lat = 11.0168,
+  lon = 76.9558,
+  locationLabel = 'Coimbatore, Tamil Nadu',
+  fetchFn = fetchJsonEndpoint,
+} = {}) {
+  const safeLocation = String(locationLabel || 'Tamil Nadu');
+  const backendParams = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    location: safeLocation,
+  });
+
+  const backendRes = await fetchFn(
+    `${apiBase}/api/weather/current?${backendParams.toString()}`,
+    WEATHER_TIMEOUT_MS
+  );
+
+  if (
+    backendRes?.ok &&
+    backendRes.data &&
+    typeof backendRes.data === 'object' &&
+    backendRes.data.status === 'OK' &&
+    backendRes.data.current &&
+    typeof backendRes.data.current === 'object' &&
+    toFiniteNumberOrNull(backendRes.data.current.temperature_c) !== null
+  ) {
+    return {
+      ...backendRes.data,
+      provider: backendRes.data.provider || 'SMARTPOLY Backend',
+    };
+  }
+
+  console.warn(
+    '[SMARTPOLY Weather] Backend weather unavailable (%s); attempting direct Open-Meteo browser fallback.',
+    backendRes?.error || backendRes?.data?.status || 'UNAVAILABLE'
+  );
+
+  const omParams = new URLSearchParams({
+    latitude: Number(lat).toFixed(4),
+    longitude: Number(lon).toFixed(4),
+    current: 'temperature_2m,relative_humidity_2m,rain,precipitation,weather_code',
+    hourly: 'temperature_2m,relative_humidity_2m,precipitation_probability',
+    timezone: 'auto',
+    forecast_days: '1',
+  });
+  const omRes = await fetchFn(
+    `https://api.open-meteo.com/v1/forecast?${omParams.toString()}`,
+    DIRECT_OPEN_METEO_TIMEOUT_MS
+  );
+
+  if (omRes?.ok && omRes.data) {
+    const normalized = normalizeDirectOpenMeteoResponse(omRes.data, safeLocation);
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  return { ...WEATHER_UNAVAILABLE_FALLBACK };
+}
+
 export function useSensorTelemetry() {
   const [connectionState, setConnectionState] = useState('connecting');
   const [sensorData, setSensorData] = useState(null);
@@ -97,6 +250,8 @@ export function useSensorTelemetry() {
   const inFlightRef = useRef(false);
   const loggedConfigRef = useRef(false);
   const lastLoggedIssueRef = useRef('');
+  const weatherInFlightRef = useRef({ key: '', promise: null });
+  const weatherRecentRef = useRef({ key: '', fetchedAt: 0, data: null });
 
   useEffect(() => {
     if (loggedConfigRef.current) return;
@@ -287,33 +442,51 @@ export function useSensorTelemetry() {
     []
   );
 
-  const fetchRegionWeather = useCallback(async (lat = 11.0168, lon = 76.9558, locationLabel = 'Coimbatore, Tamil Nadu') => {
-    const apiBase = apiBaseRef.current;
-    setWeatherLoading(true);
-    try {
-      const params = new URLSearchParams({
-        lat: String(lat),
-        lon: String(lon),
-        location: String(locationLabel || 'Tamil Nadu'),
-      });
-      const res = await fetchJsonEndpoint(`${apiBase}/api/weather/current?${params.toString()}`, WEATHER_TIMEOUT_MS);
-      if (res.ok && res.data && typeof res.data === 'object') {
-        setWeatherData(res.data);
-        return res.data;
+  const fetchRegionWeather = useCallback(
+    async (lat = 11.0168, lon = 76.9558, locationLabel = 'Coimbatore, Tamil Nadu', options = {}) => {
+      const apiBase = apiBaseRef.current;
+      const force = Boolean(options?.force);
+      const coordKey = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}:${String(locationLabel || 'Tamil Nadu')}`;
+
+      if (!force) {
+        const recent = weatherRecentRef.current;
+        if (recent.key === coordKey && recent.data && Date.now() - recent.fetchedAt < WEATHER_DEDUPE_MS) {
+          setWeatherData(recent.data);
+          setWeatherLoading(false);
+          return recent.data;
+        }
+        if (weatherInFlightRef.current.key === coordKey && weatherInFlightRef.current.promise) {
+          return weatherInFlightRef.current.promise;
+        }
       }
-      const fallbackUnavailable = {
-        configured: true,
-        status: 'UNAVAILABLE',
-        message: 'Outdoor weather is temporarily unavailable. Please try again shortly.',
-        current: null,
-        forecast: [],
-      };
-      setWeatherData(fallbackUnavailable);
-      return fallbackUnavailable;
-    } finally {
-      setWeatherLoading(false);
-    }
-  }, []);
+
+      setWeatherLoading(true);
+      const requestPromise = (async () => {
+        try {
+          const resolved = await resolveRegionWeatherWithFallback({
+            apiBase,
+            lat,
+            lon,
+            locationLabel,
+          });
+          setWeatherData(resolved);
+          if (resolved.status === 'OK') {
+            weatherRecentRef.current = { key: coordKey, fetchedAt: Date.now(), data: resolved };
+          }
+          return resolved;
+        } finally {
+          if (weatherInFlightRef.current.promise === requestPromise) {
+            weatherInFlightRef.current = { key: '', promise: null };
+          }
+          setWeatherLoading(false);
+        }
+      })();
+
+      weatherInFlightRef.current = { key: coordKey, promise: requestPromise };
+      return requestPromise;
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;

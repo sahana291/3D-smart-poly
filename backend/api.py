@@ -681,9 +681,234 @@ _WMO_WEATHER_LABELS = {
 }
 
 
+_MET_SYMBOL_LABELS = {
+    "clearsky": "Clear sky",
+    "fair": "Mostly clear",
+    "partlycloudy": "Partly cloudy",
+    "cloudy": "Cloudy",
+    "fog": "Fog",
+    "lightrain": "Light rain",
+    "rain": "Moderate rain",
+    "heavyrain": "Heavy rain",
+    "lightrainshowers": "Light rain showers",
+    "rainshowers": "Rain showers",
+    "heavyrainshowers": "Heavy rain showers",
+    "rainandthunder": "Thunderstorm",
+    "heavyrainandthunder": "Heavy thunderstorm",
+}
+
 _WEATHER_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _WEATHER_CACHE_TTL_SEC = 600.0
 _WEATHER_STALE_MAX_SEC = 3600.0
+
+
+def _is_finite_number(val: object) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+
+def _describe_network_error(exc: Exception) -> str:
+    """Summarize HTTP or transport errors safely without exposing URLs or credentials."""
+    if isinstance(exc, HTTPError):
+        return f"HTTPError(status={exc.code})"
+    if isinstance(exc, URLError):
+        reason = exc.reason
+        if isinstance(reason, str):
+            safe_reason = reason.split("?", 1)[0][:80]
+            return f"URLError({safe_reason})"
+        return f"URLError({type(reason).__name__})"
+    return type(exc).__name__
+
+
+def _format_met_symbol(symbol_code: object) -> str:
+    if not isinstance(symbol_code, str) or not symbol_code.strip():
+        return "Live Ambient"
+    base = symbol_code.strip().lower().split("_", 1)[0]
+    return _MET_SYMBOL_LABELS.get(base, base.replace("_", " ").capitalize())
+
+
+def _fetch_open_meteo_weather(
+    resolved_lat: str, resolved_lon: str, safe_location: str
+) -> tuple[dict | None, str]:
+    """Fetch live weather from Open-Meteo and normalize into SMARTPOLY schema."""
+    om_params = urlencode(
+        {
+            "latitude": resolved_lat,
+            "longitude": resolved_lon,
+            "current": "temperature_2m,relative_humidity_2m,rain,precipitation,weather_code",
+            "hourly": "temperature_2m,relative_humidity_2m,precipitation_probability",
+            "timezone": "auto",
+            "forecast_days": "1",
+        }
+    )
+    om_url = f"https://api.open-meteo.com/v1/forecast?{om_params}"
+    last_reason = "unknown"
+
+    for attempt_timeout in (8.0, 10.0):
+        try:
+            om_data = _urlopen_json(om_url, timeout=attempt_timeout)
+        except HTTPError as exc:
+            last_reason = _describe_network_error(exc)
+            # Immediate client/rate-limit rejection on shared IP should fail fast to secondary provider
+            if exc.code in (400, 401, 403, 404, 429):
+                break
+            continue
+        except (URLError, TimeoutError, ValueError, KeyError, OSError) as exc:
+            last_reason = _describe_network_error(exc)
+            continue
+
+        if not isinstance(om_data, dict):
+            last_reason = "invalid JSON payload"
+            continue
+        cur = om_data.get("current")
+        if not isinstance(cur, dict) or not _is_finite_number(cur.get("temperature_2m")):
+            last_reason = "incomplete current block"
+            continue
+
+        hourly = om_data.get("hourly") if isinstance(om_data.get("hourly"), dict) else {}
+        times = hourly.get("time") if isinstance(hourly.get("time"), list) else []
+        temps = hourly.get("temperature_2m") if isinstance(hourly.get("temperature_2m"), list) else []
+        hums = hourly.get("relative_humidity_2m") if isinstance(hourly.get("relative_humidity_2m"), list) else []
+        rains = hourly.get("precipitation_probability") if isinstance(hourly.get("precipitation_probability"), list) else []
+
+        cur_hour_prefix = str(cur.get("time") or "")[:13]
+        hour_idx = 0
+        if cur_hour_prefix and times:
+            for idx, ts_val in enumerate(times):
+                if isinstance(ts_val, str) and ts_val.startswith(cur_hour_prefix):
+                    hour_idx = idx
+                    break
+
+        fc_list = []
+        for idx in range(hour_idx, min(len(times), hour_idx + 5)):
+            fc_list.append(
+                {
+                    "time": times[idx][-5:] if isinstance(times[idx], str) else str(idx),
+                    "temp_c": temps[idx] if idx < len(temps) and _is_finite_number(temps[idx]) else None,
+                    "humidity_pct": hums[idx] if idx < len(hums) and _is_finite_number(hums[idx]) else None,
+                    "rain_probability_pct": rains[idx] if idx < len(rains) and _is_finite_number(rains[idx]) else None,
+                    "condition": "Forecast",
+                }
+            )
+
+        wmo_code = cur.get("weather_code")
+        condition_label = _WMO_WEATHER_LABELS.get(wmo_code, "Live Ambient")
+        rain_prob_now = (
+            rains[hour_idx]
+            if hour_idx < len(rains) and _is_finite_number(rains[hour_idx])
+            else (rains[0] if rains and _is_finite_number(rains[0]) else None)
+        )
+        raw_rain_mm = cur.get("rain")
+        if not _is_finite_number(raw_rain_mm):
+            raw_rain_mm = cur.get("precipitation")
+        rain_mm = round(float(raw_rain_mm), 2) if _is_finite_number(raw_rain_mm) else None
+        raw_hum = cur.get("relative_humidity_2m")
+
+        return (
+            {
+                "configured": True,
+                "status": "OK",
+                "provider": "Open-Meteo",
+                "api_requirement": "Free Open-Meteo outdoor weather feed (no API key required).",
+                "current": {
+                    "temperature_c": float(cur["temperature_2m"]),
+                    "humidity_pct": float(raw_hum) if _is_finite_number(raw_hum) else None,
+                    "rain_mm": rain_mm,
+                    "rain_probability_pct": rain_prob_now,
+                    "condition": condition_label,
+                    "location": safe_location,
+                },
+                "forecast": fc_list,
+                "cached": False,
+            },
+            "",
+        )
+
+    return None, last_reason
+
+
+def _fetch_met_norway_weather(
+    resolved_lat: str, resolved_lon: str, safe_location: str
+) -> tuple[dict | None, str]:
+    """Fetch fallback live weather from MET Norway Locationforecast 2.0 compact."""
+    met_url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={resolved_lat}&lon={resolved_lon}"
+    try:
+        met_data = _urlopen_json(met_url, timeout=10.0)
+    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, OSError) as exc:
+        return None, _describe_network_error(exc)
+
+    props = met_data.get("properties") if isinstance(met_data, dict) else None
+    timeseries = props.get("timeseries") if isinstance(props, dict) else None
+    if not isinstance(timeseries, list) or not timeseries:
+        return None, "empty timeseries"
+
+    first_entry = timeseries[0] if isinstance(timeseries[0], dict) else {}
+    first_data = first_entry.get("data") if isinstance(first_entry.get("data"), dict) else {}
+    instant = first_data.get("instant") if isinstance(first_data.get("instant"), dict) else {}
+    details = instant.get("details") if isinstance(instant.get("details"), dict) else {}
+
+    temp_val = details.get("air_temperature")
+    if not _is_finite_number(temp_val):
+        return None, "incomplete current details"
+
+    hum_val = details.get("relative_humidity")
+    next_1h = first_data.get("next_1_hours") if isinstance(first_data.get("next_1_hours"), dict) else {}
+    next_6h = first_data.get("next_6_hours") if isinstance(first_data.get("next_6_hours"), dict) else {}
+    next_12h = first_data.get("next_12_hours") if isinstance(first_data.get("next_12_hours"), dict) else {}
+
+    precip_raw = (next_1h.get("details") or {}).get("precipitation_amount")
+    if not _is_finite_number(precip_raw):
+        precip_raw = (next_6h.get("details") or {}).get("precipitation_amount")
+    rain_mm = round(float(precip_raw), 2) if _is_finite_number(precip_raw) else None
+
+    symbol_code = (
+        (next_1h.get("summary") or {}).get("symbol_code")
+        or (next_6h.get("summary") or {}).get("symbol_code")
+        or (next_12h.get("summary") or {}).get("symbol_code")
+    )
+
+    fc_list = []
+    for entry in timeseries[1:6]:
+        if not isinstance(entry, dict):
+            continue
+        edata = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+        edet = ((edata.get("instant") or {}).get("details")) or {}
+        etemp = edet.get("air_temperature")
+        ehum = edet.get("relative_humidity")
+        esym = (
+            ((edata.get("next_1_hours") or {}).get("summary") or {}).get("symbol_code")
+            or ((edata.get("next_6_hours") or {}).get("summary") or {}).get("symbol_code")
+        )
+        ts_str = str(entry.get("time") or "")
+        hhmm = ts_str[11:16] if len(ts_str) >= 16 else ts_str
+        fc_list.append(
+            {
+                "time": hhmm,
+                "temp_c": float(etemp) if _is_finite_number(etemp) else None,
+                "humidity_pct": float(ehum) if _is_finite_number(ehum) else None,
+                "rain_probability_pct": None,
+                "condition": _format_met_symbol(esym),
+            }
+        )
+
+    return (
+        {
+            "configured": True,
+            "status": "OK",
+            "provider": "MET Norway",
+            "api_requirement": "Free MET Norway Locationforecast fallback (no API key required).",
+            "current": {
+                "temperature_c": float(temp_val),
+                "humidity_pct": float(hum_val) if _is_finite_number(hum_val) else None,
+                "rain_mm": rain_mm,
+                "rain_probability_pct": None,
+                "condition": _format_met_symbol(symbol_code),
+                "location": safe_location,
+            },
+            "forecast": fc_list,
+            "cached": False,
+        },
+        "",
+    )
 
 
 @app.get("/api/weather/current")
@@ -695,9 +920,8 @@ def read_weather_intelligence(
     """
     Read-only outdoor weather integration.
     - Uses OpenWeatherMap when SMARTPOLY_WEATHER_API_KEY is configured.
-    - Otherwise automatically fetches live meteorology from Open-Meteo (free, no API key required)
-      using configured SMARTPOLY_WEATHER_LAT/LON or query coordinates, backed by a 10-minute cache
-      so 2-second UI polling never triggers Open-Meteo rate limits.
+    - Otherwise uses Open-Meteo primary and falls back automatically to MET Norway
+      (both free, key-free) backed by a 10-minute cache.
     """
     api_key = os.environ.get("SMARTPOLY_WEATHER_API_KEY", "").strip()
     env_lat = os.environ.get("SMARTPOLY_WEATHER_LAT", "").strip()
@@ -737,26 +961,26 @@ def read_weather_intelligence(
             fc_list = []
             for entry in fc_data.get("list", [])[:5]:
                 pop = entry.get("pop")
-                if rain_prob is None and isinstance(pop, (int, float)):
+                if rain_prob is None and _is_finite_number(pop):
                     rain_prob = round(float(pop) * 100.0)
                 fc_list.append(
                     {
                         "time": entry.get("dt_txt"),
                         "temp_c": entry.get("main", {}).get("temp"),
                         "humidity_pct": entry.get("main", {}).get("humidity"),
-                        "rain_probability_pct": round(float(pop) * 100.0) if isinstance(pop, (int, float)) else None,
+                        "rain_probability_pct": round(float(pop) * 100.0) if _is_finite_number(pop) else None,
                         "condition": (entry.get("weather") or [{}])[0].get("description"),
                     }
                 )
 
             rain_obj = cur_data.get("rain") if isinstance(cur_data.get("rain"), dict) else {}
-            rain_mm = rain_obj.get("1h") if isinstance(rain_obj.get("1h"), (int, float)) else 0.0
+            rain_mm = rain_obj.get("1h") if _is_finite_number(rain_obj.get("1h")) else 0.0
 
             result = {
                 "configured": True,
                 "status": "OK",
                 "provider": "OpenWeatherMap",
-                "api_requirement": "Optional SMARTPOLY_WEATHER_API_KEY (or leave unset for free Open-Meteo)",
+                "api_requirement": "Optional SMARTPOLY_WEATHER_API_KEY (or leave unset for free Open-Meteo / MET Norway)",
                 "current": {
                     "temperature_c": cur_data.get("main", {}).get("temp"),
                     "humidity_pct": cur_data.get("main", {}).get("humidity"),
@@ -770,90 +994,24 @@ def read_weather_intelligence(
             }
             _WEATHER_CACHE[cache_key] = (now_mono, result)
             return result
-        except (URLError, TimeoutError, ValueError, KeyError) as exc:
-            logger.warning("OpenWeatherMap lookup failed: %s", type(exc).__name__)
+        except (HTTPError, URLError, TimeoutError, ValueError, KeyError, OSError) as exc:
+            logger.warning("OpenWeatherMap lookup failed: %s", _describe_network_error(exc))
 
-    # 2. Default Free Live Weather: Open-Meteo (zero API key needed)
-    om_params = urlencode(
-        {
-            "latitude": resolved_lat,
-            "longitude": resolved_lon,
-            "current": "temperature_2m,relative_humidity_2m,rain,precipitation,weather_code",
-            "hourly": "temperature_2m,relative_humidity_2m,precipitation_probability",
-            "timezone": "auto",
-            "forecast_days": "1",
-        }
-    )
-    om_url = f"https://api.open-meteo.com/v1/forecast?{om_params}"
-    last_err: Exception | None = None
-    om_data = None
-    for attempt_timeout in (10.0, 12.0):
-        try:
-            om_data = _urlopen_json(om_url, timeout=attempt_timeout)
-            if isinstance(om_data, dict) and isinstance(om_data.get("current"), dict):
-                break
-        except (URLError, TimeoutError, ValueError, KeyError, OSError) as exc:
-            last_err = exc
-            om_data = None
+    # 2. Primary free weather provider: Open-Meteo
+    om_result, om_err = _fetch_open_meteo_weather(resolved_lat, resolved_lon, safe_location)
+    if om_result is not None:
+        _WEATHER_CACHE[cache_key] = (now_mono, om_result)
+        return om_result
 
-    if isinstance(om_data, dict) and isinstance(om_data.get("current"), dict):
-        cur = om_data.get("current") or {}
-        hourly = om_data.get("hourly") or {}
-        times = hourly.get("time") or []
-        temps = hourly.get("temperature_2m") or []
-        hums = hourly.get("relative_humidity_2m") or []
-        rains = hourly.get("precipitation_probability") or []
+    logger.warning("Open-Meteo lookup unavailable (%s); trying MET Norway fallback.", om_err)
 
-        cur_hour_prefix = str(cur.get("time") or "")[:13]
-        hour_idx = 0
-        if cur_hour_prefix and times:
-            for idx, ts_val in enumerate(times):
-                if isinstance(ts_val, str) and ts_val.startswith(cur_hour_prefix):
-                    hour_idx = idx
-                    break
+    # 3. Secondary free weather provider: MET Norway Locationforecast 2.0
+    met_result, met_err = _fetch_met_norway_weather(resolved_lat, resolved_lon, safe_location)
+    if met_result is not None:
+        _WEATHER_CACHE[cache_key] = (now_mono, met_result)
+        return met_result
 
-        fc_list = []
-        for idx in range(hour_idx, min(len(times), hour_idx + 5)):
-            fc_list.append(
-                {
-                    "time": times[idx][-5:] if isinstance(times[idx], str) else str(idx),
-                    "temp_c": temps[idx] if idx < len(temps) else None,
-                    "humidity_pct": hums[idx] if idx < len(hums) else None,
-                    "rain_probability_pct": rains[idx] if idx < len(rains) else None,
-                    "condition": "Forecast",
-                }
-            )
-
-        wmo_code = cur.get("weather_code")
-        condition_label = _WMO_WEATHER_LABELS.get(wmo_code, "Live Ambient")
-        rain_prob_now = (
-            rains[hour_idx]
-            if hour_idx < len(rains) and isinstance(rains[hour_idx], (int, float))
-            else (rains[0] if rains and isinstance(rains[0], (int, float)) else None)
-        )
-        raw_rain_mm = cur.get("rain")
-        if not isinstance(raw_rain_mm, (int, float)):
-            raw_rain_mm = cur.get("precipitation")
-        rain_mm = round(float(raw_rain_mm), 2) if isinstance(raw_rain_mm, (int, float)) else None
-
-        result = {
-            "configured": True,
-            "status": "OK",
-            "provider": "Open-Meteo",
-            "api_requirement": "Free Open-Meteo outdoor weather feed (no API key required).",
-            "current": {
-                "temperature_c": cur.get("temperature_2m"),
-                "humidity_pct": cur.get("relative_humidity_2m"),
-                "rain_mm": rain_mm,
-                "rain_probability_pct": rain_prob_now,
-                "condition": condition_label,
-                "location": safe_location,
-            },
-            "forecast": fc_list,
-            "cached": False,
-        }
-        _WEATHER_CACHE[cache_key] = (now_mono, result)
-        return result
+    logger.warning("MET Norway fallback unavailable (%s).", met_err)
 
     if cached_entry and (now_mono - cached_entry[0]) < _WEATHER_STALE_MAX_SEC:
         stale_payload = dict(cached_entry[1])
@@ -863,12 +1021,11 @@ def read_weather_intelligence(
         stale_payload["cached"] = True
         return stale_payload
 
-    logger.warning("Open-Meteo lookup unavailable: %s", type(last_err).__name__ if last_err else "unknown")
     return {
         "configured": True,
         "status": "UNAVAILABLE",
-        "provider": "Open-Meteo / OpenWeatherMap",
-        "api_requirement": "Free Open-Meteo outdoor weather service.",
+        "provider": "Open-Meteo / MET Norway",
+        "api_requirement": "Free Open-Meteo and MET Norway weather services.",
         "message": "Outdoor weather is temporarily unavailable. Please try again shortly.",
         "current": None,
         "forecast": [],
@@ -894,7 +1051,7 @@ _GOV_COMMODITY_ALIASES = {
 
 
 _EXTERNAL_JSON_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "User-Agent": "SMARTPOLY-Greenhouse/1.0 (+https://3d-smart-poly.pages.dev)",
     "Accept": "application/json",
 }
 _MARKET_PRICE_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}

@@ -63,7 +63,7 @@ export default function SeasonalSoilAdvisor({
 
   const handleRetryWeather = () => {
     if (!fetchRegionWeather) return;
-    fetchRegionWeather(activeCoords.lat, activeCoords.lon, activeCoords.label);
+    fetchRegionWeather(activeCoords.lat, activeCoords.lon, activeCoords.label, { force: true });
   };
 
   const hasTelemetry = connectionState === 'connected' && Boolean(sensorData);
@@ -126,11 +126,12 @@ export default function SeasonalSoilAdvisor({
 
   const rainMm = weatherData?.current?.rain_mm;
   const rainProb = weatherData?.current?.rain_probability_pct;
-  let rainNote = 'Live Open-Meteo weather';
+  const providerLabel = weatherData?.provider || 'Live weather';
+  let rainNote = `Source: ${providerLabel}`;
   if (typeof rainMm === 'number' && rainMm > 0) {
-    rainNote = `Rainfall: ${rainMm} mm`;
+    rainNote = `Rainfall: ${rainMm} mm · ${providerLabel}`;
   } else if (typeof rainProb === 'number') {
-    rainNote = `Rain chance: ${rainProb}%`;
+    rainNote = `Rain chance: ${rainProb}% · ${providerLabel}`;
   }
 
   return (
