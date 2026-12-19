@@ -37,6 +37,7 @@ export default function CanopyTemperatureCard({
   sensorData,
   sensorHistory = [],
   connectionState = 'connecting',
+  isHardware = false,
   targetMin = 20,
   targetMax = 32,
   targetLabel = 'Target Range',
@@ -117,7 +118,15 @@ export default function CanopyTemperatureCard({
           onClick={onInspectDetail}
           title="Jump to full SHT31 Temperature Analytics"
         >
-          <span>{connectionState === 'connected' ? 'Live Feed' : 'Waiting'}</span>
+          <span>
+            {connectionState === 'disconnected'
+              ? 'Offline'
+              : connectionState !== 'connected' || !hasReading
+                ? 'Waiting'
+                : isHardware
+                  ? 'Hardware Live'
+                  : 'Simulated Demo'}
+          </span>
           <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8">
             <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

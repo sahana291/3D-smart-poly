@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const POLL_INTERVAL_MS = 2000;
+const WEATHER_REFRESH_MS = 300000;
 const REQUEST_TIMEOUT_MS = 8000;
+const WEATHER_TIMEOUT_MS = 15000;
 
 function getApiBase() {
   const configured = import.meta.env.VITE_API_BASE_URL;
@@ -86,6 +88,7 @@ export function useSensorTelemetry() {
   const [roseAdvisory, setRoseAdvisory] = useState(null);
   const [fanControl, setFanControl] = useState(null);
   const [weatherData, setWeatherData] = useState(null);
+  const [weatherLoading, setWeatherLoading] = useState(true);
   const [errorReason, setErrorReason] = useState('');
   const [isResetting, setIsResetting] = useState(false);
   const [resetError, setResetError] = useState('');
@@ -122,7 +125,7 @@ export function useSensorTelemetry() {
 
     const apiBase = apiBaseRef.current;
     try {
-      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes, fanRes, weatherRes] = await Promise.all([
+      const [latestRes, statusRes, growthRes, historyRes, advisoryRes, roseAdvisoryRes, fanRes] = await Promise.all([
         fetchJsonEndpoint(`${apiBase}/api/sensors/latest`),
         fetchJsonEndpoint(`${apiBase}/api/system/status`),
         fetchJsonEndpoint(`${apiBase}/api/plant/growth`),
@@ -130,7 +133,6 @@ export function useSensorTelemetry() {
         fetchJsonEndpoint(`${apiBase}/api/advisory/tulsi`),
         fetchJsonEndpoint(`${apiBase}/api/advisory/rose`),
         fetchJsonEndpoint(`${apiBase}/api/fan-control/latest`),
-        fetchJsonEndpoint(`${apiBase}/api/weather/current`),
       ]);
 
       // 1. Apply independent auxiliary endpoints cleanly without failing the primary sensor feed
@@ -152,10 +154,6 @@ export function useSensorTelemetry() {
 
       if (fanRes.ok && fanRes.data && typeof fanRes.data === 'object') {
         setFanControl(fanRes.data);
-      }
-
-      if (weatherRes.ok && weatherRes.data && typeof weatherRes.data === 'object') {
-        setWeatherData(weatherRes.data);
       }
 
       if (historyRes.ok && historyRes.data) {
@@ -289,27 +287,46 @@ export function useSensorTelemetry() {
     []
   );
 
-  const fetchRegionWeather = useCallback(async (lat, lon, locationLabel) => {
+  const fetchRegionWeather = useCallback(async (lat = 11.0168, lon = 76.9558, locationLabel = 'Coimbatore, Tamil Nadu') => {
     const apiBase = apiBaseRef.current;
+    setWeatherLoading(true);
     try {
       const params = new URLSearchParams({
         lat: String(lat),
         lon: String(lon),
         location: String(locationLabel || 'Tamil Nadu'),
       });
-      const res = await fetch(`${apiBase}/api/weather/current?${params.toString()}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      if (json && typeof json === 'object') {
-        setWeatherData(json);
+      const res = await fetchJsonEndpoint(`${apiBase}/api/weather/current?${params.toString()}`, WEATHER_TIMEOUT_MS);
+      if (res.ok && res.data && typeof res.data === 'object') {
+        setWeatherData(res.data);
+        return res.data;
       }
-      return json;
-    } catch {
-      return null;
+      const fallbackUnavailable = {
+        configured: true,
+        status: 'UNAVAILABLE',
+        message: 'Outdoor weather is temporarily unavailable. Please try again shortly.',
+        current: null,
+        forecast: [],
+      };
+      setWeatherData(fallbackUnavailable);
+      return fallbackUnavailable;
+    } finally {
+      setWeatherLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadWeather = () => {
+      if (active) fetchRegionWeather(11.0168, 76.9558, 'Coimbatore, Tamil Nadu');
+    };
+    loadWeather();
+    const weatherInterval = setInterval(loadWeather, WEATHER_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(weatherInterval);
+    };
+  }, [fetchRegionWeather]);
 
   const fetchMarketPrice = useCallback(async (crop = 'tomato', state = 'Tamil Nadu') => {
     const apiBase = apiBaseRef.current;
@@ -397,6 +414,7 @@ export function useSensorTelemetry() {
     roseAdvisory,
     fanControl,
     weatherData,
+    weatherLoading,
     fanStatus,
     growthScale,
     errorReason,

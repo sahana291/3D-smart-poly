@@ -353,6 +353,7 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
             sensorData={sensorData}
             sensorHistory={sensorHistory}
             connectionState={connectionState}
+            isHardware={(systemStatus?.mode || sensorData?.mode) === 'HARDWARE'}
             targetMin={15}
             targetMax={25}
             targetLabel="Rose Optimum"

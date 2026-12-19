@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 function formatSensorVal(val, decimals = 1) {
   if (typeof val !== 'number' || Number.isNaN(val)) return '--';
@@ -6,13 +6,13 @@ function formatSensorVal(val, decimals = 1) {
 }
 
 function formatIsoTime(ts) {
-  if (!ts) return 'Unavailable';
+  if (!ts) return 'Not yet updated';
   try {
     const dt = new Date(ts);
-    if (Number.isNaN(dt.getTime())) return 'Unavailable';
+    if (Number.isNaN(dt.getTime())) return 'Not yet updated';
     return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   } catch {
-    return 'Unavailable';
+    return 'Not yet updated';
   }
 }
 
@@ -20,15 +20,14 @@ export default function PredictiveFanControl({ telemetry }) {
   const {
     connectionState = 'connecting',
     sensorData = null,
+    systemStatus = null,
     fanStatus = 'OFF',
     fanControl = null,
-    runFanPrediction = null,
   } = telemetry || {};
-
-  const [testingNow, setTestingNow] = useState(false);
 
   const isDisconnected = connectionState === 'disconnected';
   const hasReading = connectionState === 'connected' && Boolean(sensorData);
+  const isHardwareMode = (systemStatus?.mode || sensorData?.mode) === 'HARDWARE';
 
   const availability = fanControl?.sensor_availability || {
     temperature: typeof sensorData?.temperature === 'number' ? 'OK' : 'UNAVAILABLE',
@@ -37,10 +36,17 @@ export default function PredictiveFanControl({ telemetry }) {
     light_intensity: typeof sensorData?.light_intensity === 'number' ? 'OK' : 'UNAVAILABLE',
   };
 
-  const allSensorsReady = Object.values(availability).every((v) => v === 'OK');
+  const connectedCount = Object.values(availability).filter((v) => v === 'OK').length;
+  const allSensorsReady = connectedCount === 4;
   const predictedStatus = isDisconnected
     ? 'UNAVAILABLE'
-    : fanControl?.prediction || (allSensorsReady ? 'PENDING' : 'UNAVAILABLE');
+    : fanControl?.prediction || 'UNAVAILABLE';
+  const modelProducesPrediction =
+    !isDisconnected &&
+    allSensorsReady &&
+    fanControl?.status === 'success' &&
+    (predictedStatus === 'ON' || predictedStatus === 'OFF');
+
   const actualStatus = isDisconnected ? 'UNAVAILABLE' : hasReading ? fanStatus : 'UNKNOWN';
 
   const isPendingConfirm =
@@ -48,28 +54,37 @@ export default function PredictiveFanControl({ telemetry }) {
     predictedStatus === 'ON' &&
     actualStatus !== 'ON';
 
-  const modelStatusText = isDisconnected
-    ? 'BACKEND UNAVAILABLE'
-    : !allSensorsReady || fanControl?.model_status === 'SENSOR_UNAVAILABLE'
-      ? 'SENSOR UNAVAILABLE'
-      : fanControl?.model_status || 'READY';
+  let systemStatusText = 'Waiting for sensors';
+  if (isDisconnected) {
+    systemStatusText = 'Offline';
+  } else if (!allSensorsReady) {
+    systemStatusText = 'Unavailable (Incomplete sensors)';
+  } else if (modelProducesPrediction) {
+    systemStatusText = isHardwareMode
+      ? 'Active (Hardware sensors)'
+      : 'Active (Simulated demo)';
+  } else {
+    systemStatusText = 'Model prediction unavailable';
+  }
 
-  const modelTypeLabel =
-    fanControl?.model_type === 'VALIDATED' ? 'VALIDATED' : 'EXPERIMENTAL';
+  const lastUpdatedText = formatIsoTime(fanControl?.last_prediction_time || sensorData?.timestamp);
+  const sensorsConnectedText = isDisconnected
+    ? '0 of 4 connected'
+    : `${connectedCount} of 4 connected`;
 
   const sensorsList = [
     {
       key: 'temperature',
       label: 'Temperature',
-      sensor: 'SHT31',
+      sensor: 'SHT31 Air Sensor',
       value: hasReading ? `${formatSensorVal(sensorData.temperature, 2)} °C` : '--',
       status: availability.temperature || 'UNAVAILABLE',
       tone: 'coral',
     },
     {
       key: 'humidity',
-      label: 'Humidity',
-      sensor: 'SHT31',
+      label: 'Air Humidity',
+      sensor: 'SHT31 Humidity Sensor',
       value: hasReading ? `${formatSensorVal(sensorData.humidity, 1)} %` : '--',
       status: availability.humidity || 'UNAVAILABLE',
       tone: 'blue',
@@ -77,52 +92,44 @@ export default function PredictiveFanControl({ telemetry }) {
     {
       key: 'soil_moisture',
       label: 'Soil Moisture',
-      sensor: 'FC-28',
+      sensor: 'FC-28 Soil Probe',
       value: hasReading ? `${formatSensorVal(sensorData.soil_moisture, 1)} %` : '--',
       status: availability.soil_moisture || 'UNAVAILABLE',
       tone: 'green',
     },
     {
       key: 'light_intensity',
-      label: 'Light Intensity',
-      sensor: 'BH1750',
+      label: 'Sunlight / Light',
+      sensor: 'BH1750 Light Sensor',
       value: hasReading ? `${formatSensorVal(sensorData.light_intensity, 0)} lux` : '--',
       status: availability.light_intensity || 'UNAVAILABLE',
       tone: 'amber',
     },
   ];
 
-  const handleLogPrediction = async () => {
-    if (!hasReading || !allSensorsReady || !runFanPrediction) return;
-    setTestingNow(true);
-    try {
-      await runFanPrediction({
-        temperature: sensorData.temperature,
-        humidity: sensorData.humidity,
-        soil_moisture: sensorData.soil_moisture,
-        light_intensity: sensorData.light_intensity,
-      });
-    } finally {
-      setTestingNow(false);
-    }
-  };
-
   return (
     <div className="sp-panel sp-fan-ml-panel" data-testid="predictive-fan-control">
       <div className="sp-panel-head">
         <div>
-          <h3 className="sp-h3">PREDICTIVE FAN CONTROL</h3>
+          <h3 className="sp-h3">Exhaust Fan Advisor</h3>
+          <span className="sp-panel-meta">
+            {hasReading
+              ? isHardwareMode
+                ? 'Actual ESP8266 hardware readings'
+                : 'Simulated demo sensor readings'
+              : 'Waiting for greenhouse sensor readings'}
+          </span>
         </div>
       </div>
 
-      {/* Four Mandatory Input Sensors + Per-Sensor Availability */}
+      {/* Four Sensor Inputs */}
       <div className="sp-fan-ml-sensors">
         {sensorsList.map((s) => (
           <div key={s.key} className={`sp-fan-ml-sensor is-${s.tone}`}>
             <div className="sp-fan-ml-sensor-top">
               <span className="sp-fan-ml-sensor-name">{s.label}</span>
               <span className={`sp-stress-cat-status ${s.status === 'OK' ? 'is-low' : 'is-unavailable'}`}>
-                {s.status}
+                {s.status === 'OK' ? 'Connected' : 'Unavailable'}
               </span>
             </div>
             <div className="sp-fan-ml-sensor-val">{s.value}</div>
@@ -131,10 +138,10 @@ export default function PredictiveFanControl({ telemetry }) {
         ))}
       </div>
 
-      {/* Predicted vs Actual Relay Status + Timing & Safety */}
+      {/* Predicted vs Actual Fan Status + Simple System Status */}
       <div className="sp-fan-ml-decision-row">
         <div className="sp-fan-ml-box">
-          <span className="sp-stress-kicker">ML PREDICTED FAN STATUS</span>
+          <span className="sp-stress-kicker">SUGGESTED FAN ACTION</span>
           <div className="sp-fan-ml-state-row">
             <span
               className={`sp-fan-badge ${
@@ -143,7 +150,7 @@ export default function PredictiveFanControl({ telemetry }) {
             >
               {predictedStatus}
             </span>
-            {typeof fanControl?.confidence === 'number' && predictedStatus !== 'UNAVAILABLE' && (
+            {modelProducesPrediction && typeof fanControl?.confidence === 'number' && (
               <span className="sp-fan-ml-conf">
                 Confidence {(fanControl.confidence * 100).toFixed(1)}%
               </span>
@@ -152,7 +159,7 @@ export default function PredictiveFanControl({ telemetry }) {
         </div>
 
         <div className="sp-fan-ml-box">
-          <span className="sp-stress-kicker">ACTUAL FAN STATUS</span>
+          <span className="sp-stress-kicker">CURRENT FAN STATE</span>
           <div className="sp-fan-ml-state-row">
             <span
               className={`sp-fan-badge ${
@@ -162,36 +169,26 @@ export default function PredictiveFanControl({ telemetry }) {
               {actualStatus}
             </span>
             {isPendingConfirm && (
-              <span className="sp-badge-tone is-amber">COMMAND PENDING CONFIRMATION</span>
+              <span className="sp-badge-tone is-amber">Waiting for fan switch</span>
             )}
           </div>
         </div>
 
         <div className="sp-fan-ml-box">
-          <span className="sp-stress-kicker">MODEL &amp; TIMING</span>
+          <span className="sp-stress-kicker">SYSTEM &amp; TIMING</span>
           <div className="sp-fan-ml-meta-list">
             <div>
-              <span>Model Status:</span> <strong>{modelStatusText}</strong>
+              <span>System Status:</span> <strong>{systemStatusText}</strong>
             </div>
             <div>
-              <span>Last Prediction:</span>{' '}
-              <strong>{formatIsoTime(fanControl?.last_prediction_time)}</strong>
+              <span>Last Updated:</span>{' '}
+              <strong>{lastUpdatedText}</strong>
             </div>
             <div>
-              <span>Sensors Ready:</span>{' '}
-              <strong>{allSensorsReady ? '4 / 4 Mandatory OK' : 'Incomplete Sensors'}</strong>
+              <span>Sensors Connected:</span>{' '}
+              <strong>{sensorsConnectedText}</strong>
             </div>
           </div>
-          {runFanPrediction && (
-            <button
-              type="button"
-              className="sp-fan-ml-btn"
-              onClick={handleLogPrediction}
-              disabled={testingNow || !hasReading || !allSensorsReady}
-            >
-              {testingNow ? 'Running Prediction...' : 'Log Prediction Snapshot'}
-            </button>
-          )}
         </div>
       </div>
     </div>

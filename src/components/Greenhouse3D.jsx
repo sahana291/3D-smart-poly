@@ -352,6 +352,7 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
             sensorData={sensorData}
             sensorHistory={sensorHistory}
             connectionState={connectionState}
+            isHardware={(systemStatus?.mode || sensorData?.mode) === 'HARDWARE'}
             targetMin={20}
             targetMax={32}
             targetLabel="Target Range"

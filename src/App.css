@@ -5530,3 +5530,336 @@ button {
     max-width: 90%;
   }
 }
+
+/* ============================================================
+   AI FARMING CATEGORY PILLS, BOTANICAL CARDS & EXPANDABLE GUIDE
+   ============================================================ */
+
+.afi-cat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.afi-cat-pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid #dfe4d7;
+  background-color: #f6f8f3;
+  color: #4b5449;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.afi-cat-pill:hover {
+  border-color: #22864b;
+  color: #171c17;
+}
+
+.afi-cat-pill.is-active {
+  background-color: #f2f7ce;
+  border-color: #c9d876;
+  color: #171c17;
+}
+
+.afi-botanical-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid;
+  border-radius: 10px;
+  user-select: none;
+}
+
+.afi-botanical-thumb.is-card {
+  width: 100%;
+  height: 100%;
+  min-height: 145px;
+}
+
+.afi-botanical-thumb.is-mini {
+  width: 54px;
+  height: 54px;
+  border-radius: 7px;
+  gap: 0;
+}
+
+.afi-botanical-thumb.is-hero {
+  width: 100%;
+  height: 170px;
+}
+
+.afi-botanical-emoji {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.afi-botanical-thumb.is-mini .afi-botanical-emoji {
+  font-size: 24px;
+}
+
+.afi-botanical-thumb.is-hero .afi-botanical-emoji {
+  font-size: 48px;
+}
+
+.afi-botanical-cat {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.afi-guide-intro-lead {
+  margin: 8px 0 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #41493f;
+}
+
+.afi-crop-picker-scroll {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.afi-crop-tile {
+  height: 62px;
+}
+
+.afi-tile-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.afi-handbook-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.afi-handbook-hero {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #eceee7;
+}
+
+.afi-handbook-photo-wrap {
+  width: 100%;
+  height: 190px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid #e3e8dc;
+}
+
+.afi-handbook-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.afi-handbook-title-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.afi-handbook-title {
+  margin: 0 0 2px;
+  font-family: var(--font-heading);
+  font-size: 25px;
+  font-weight: 700;
+  color: #171c17;
+  letter-spacing: -0.02em;
+}
+
+.afi-handbook-lead {
+  margin: 10px 0 14px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: #363e34;
+  max-width: 72ch;
+}
+
+.afi-handbook-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.afi-fact-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #f6f8f3;
+  border: 1px solid #e4e9dd;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.afi-fact-box span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #6b7269;
+  letter-spacing: 0.04em;
+}
+
+.afi-fact-box strong {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  color: #171c17;
+}
+
+.afi-handbook-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.afi-handbook-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.afi-handbook-group-title {
+  margin: 0 0 4px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #22864b;
+}
+
+.afi-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.afi-guide-row {
+  border: 1px solid #e5e9df;
+  border-radius: 12px;
+  background-color: #fafbf8;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.afi-guide-row[open] {
+  background-color: #ffffff;
+  border-color: #c8d9bf;
+}
+
+.afi-guide-row-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #171c17;
+}
+
+.afi-guide-row-summary::-webkit-details-marker {
+  display: none;
+}
+
+.afi-guide-row-body {
+  padding: 2px 16px 15px 40px;
+  font-size: 14px;
+  line-height: 1.68;
+  color: #293028;
+  max-width: 82ch;
+}
+
+.afi-guide-row-body p {
+  margin: 0;
+}
+
+.afi-guide-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.afi-guide-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background-color: #ecf3e4;
+  border: 1px solid #d5e2c6;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #244c38;
+  letter-spacing: 0.03em;
+}
+
+.afi-guide-chevron {
+  font-size: 13px;
+  color: #6b7269;
+  transition: transform 0.15s ease;
+}
+
+.afi-guide-row[open] .afi-guide-chevron {
+  transform: rotate(180deg);
+}
+
+.afi-guide-source-foot {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid #eceee7;
+  font-size: 12px;
+  color: #6b7269;
+}
+
+@media (max-width: 900px) {
+  .afi-crop-picker-scroll {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .afi-handbook-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .afi-handbook-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .afi-crop-picker-scroll {
+    grid-template-columns: 1fr;
+  }
+
+  .afi-guide-row-body {
+    padding: 2px 14px 14px 14px;
+  }
+}

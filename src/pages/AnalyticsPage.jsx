@@ -29,11 +29,31 @@ const GROWING_REQUIREMENTS = [
 ];
 
 const COMPARISON_MATRIX = [
-  { param: 'Soil Moisture', traditional: 'Manual check', smartpoly: 'FC-28 telemetry (20–80%)' },
-  { param: 'Temperature', traditional: 'Ambient guess', smartpoly: 'SHT31 2s logging (°C)' },
-  { param: 'Humidity', traditional: 'Unlogged', smartpoly: 'SHT31 RH (%) stream' },
-  { param: 'Light', traditional: 'Visual estimate', smartpoly: 'BH1750 illuminance (lux)' },
-  { param: 'Ventilation', traditional: 'Natural wind', smartpoly: 'Fan hysteresis (≥32°C ON / ≤28°C OFF)' },
+  {
+    param: 'Soil Moisture',
+    traditional: 'Checking soil by hand',
+    smartpoly: 'Automatically monitors soil moisture',
+  },
+  {
+    param: 'Temperature',
+    traditional: 'Estimating temperature',
+    smartpoly: 'Measures temperature using sensors',
+  },
+  {
+    param: 'Humidity',
+    traditional: 'No continuous monitoring',
+    smartpoly: 'Continuously monitors air humidity',
+  },
+  {
+    param: 'Light',
+    traditional: 'Checking sunlight visually',
+    smartpoly: 'Measures light intensity automatically',
+  },
+  {
+    param: 'Ventilation',
+    traditional: 'Depends on natural wind',
+    smartpoly: 'Automatically controls the exhaust fan',
+  },
 ];
 
 function formatDuration(seconds) {
@@ -59,6 +79,15 @@ export default function AnalyticsPage({ telemetry, crop = 'tulsi' }) {
 
   const isRose = crop === 'rose';
   const hasLiveSensor = connectionState === 'connected' && Boolean(sensorData);
+  const isHardwareMode = (systemStatus?.mode || sensorData?.mode) === 'HARDWARE';
+  const dataSourceBadge =
+    connectionState === 'disconnected'
+      ? 'Offline'
+      : !hasLiveSensor
+        ? 'Waiting for Sensors'
+        : isHardwareMode
+          ? 'Actual Hardware Readings (ESP8266)'
+          : 'Simulated Demo Readings';
   const hasGrowth = connectionState === 'connected' && Boolean(plantGrowth);
   const fanControlActive = Boolean(sensorData?.fan_control_active ?? systemStatus?.fan_control_active);
   const currentStageNumber = plantGrowth?.stage_number || 1;
@@ -70,7 +99,9 @@ export default function AnalyticsPage({ telemetry, crop = 'tulsi' }) {
         <div className="canopy-page-head">
           <div>
             <span className="sp-eyebrow">
-              {isRose ? 'ROSE GREENHOUSE TELEMETRY & THERMAL PROFILE' : 'TULSI GREENHOUSE TELEMETRY & TRENDS'}
+              {isRose ? 'ROSE GREENHOUSE MONITORING & THERMAL PROFILE' : 'TULSI GREENHOUSE MONITORING & TRENDS'}
+              {' · '}
+              {dataSourceBadge}
             </span>
             <h1 className="canopy-sub-h1">{isRose ? 'Rose Analytics' : 'Tulsi Analytics'}</h1>
           </div>
@@ -355,52 +386,56 @@ export default function AnalyticsPage({ telemetry, crop = 'tulsi' }) {
               </div>
             </div>
 
-            <div className="canopy-two-panel">
-              <div className="sp-panel">
-                <div className="sp-panel-head">
-                  <h3 className="sp-h3">Tulsi Growing Conditions</h3>
-                </div>
-                <div className="sp-req-grid">
-                  {GROWING_REQUIREMENTS.map((req) => (
-                    <div key={req.label} className="sp-req-item">
-                      <div className="sp-req-top">
-                        <span className="sp-req-name">{req.label}</span>
-                        <span className="sp-req-spec" style={{ color: req.color }}>{req.spec}</span>
-                      </div>
-                      <div className="sp-req-bar-bg">
-                        <div className="sp-req-bar-fill" style={{ width: `${req.fillPct}%`, backgroundColor: req.color }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            <div className="sp-panel">
+              <div className="sp-panel-head">
+                <h3 className="sp-h3">Tulsi Growing Conditions</h3>
               </div>
-
-              <div className="sp-panel sp-table-panel">
-                <div className="sp-panel-head">
-                  <h3 className="sp-h3">Traditional vs SMARTPOLY</h3>
-                </div>
-                <table className="sp-table">
-                  <thead>
-                    <tr>
-                      <th>PARAMETER</th>
-                      <th>TRADITIONAL</th>
-                      <th>SMARTPOLY</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {COMPARISON_MATRIX.map((row) => (
-                      <tr key={row.param}>
-                        <td className="sp-td-key">{row.param}</td>
-                        <td>{row.traditional}</td>
-                        <td>{row.smartpoly}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="sp-req-grid">
+                {GROWING_REQUIREMENTS.map((req) => (
+                  <div key={req.label} className="sp-req-item">
+                    <div className="sp-req-top">
+                      <span className="sp-req-name">{req.label}</span>
+                      <span className="sp-req-spec" style={{ color: req.color }}>{req.spec}</span>
+                    </div>
+                    <div className="sp-req-bar-bg">
+                      <div className="sp-req-bar-fill" style={{ width: `${req.fillPct}%`, backgroundColor: req.color }} />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </>
         )}
+
+        {/* Shared Traditional Farming vs SMARTPOLY Comparison (Shown for BOTH Tulsi and Rose) */}
+        <div className="sp-panel sp-table-panel">
+          <div className="sp-panel-head">
+            <div>
+              <h3 className="sp-h3">Traditional Farming vs SMARTPOLY</h3>
+              <span className="sp-panel-meta">
+                Simple comparison for {isRose ? 'Rose' : 'Tulsi'} greenhouse monitoring
+              </span>
+            </div>
+          </div>
+          <table className="sp-table">
+            <thead>
+              <tr>
+                <th>PARAMETER</th>
+                <th>TRADITIONAL FARMING</th>
+                <th>SMARTPOLY</th>
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARISON_MATRIX.map((row) => (
+                <tr key={row.param}>
+                  <td className="sp-td-key">{row.param}</td>
+                  <td>{row.traditional}</td>
+                  <td>{row.smartpoly}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </main>
   );

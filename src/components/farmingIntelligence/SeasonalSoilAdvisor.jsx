@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CROP_CATEGORIES,
   LIGHT_EXPOSURE_OPTIONS,
   REGIONS,
   SEASONS,
@@ -11,6 +12,7 @@ import {
   formatAutoSeasonLabel,
   generateSeasonalRecommendations,
 } from '../../utils/farmingDecisionEngine';
+import CropThumbnail from './CropThumbnail';
 
 const REGION_COORDS = {
   'tn-plains': { lat: 11.0168, lon: 76.9558, label: 'Coimbatore, Tamil Nadu' },
@@ -21,7 +23,7 @@ const REGION_COORDS = {
 };
 
 const TIER_LABELS = {
-  RECOMMENDED: { label: 'BEST MATCH', cls: 'is-olive' },
+  RECOMMENDED: { label: 'GOOD MATCH', cls: 'is-olive' },
   CONDITIONAL: { label: 'MODERATE FIT', cls: 'is-amber' },
   LOW_FIT: { label: 'OFF-SEASON', cls: 'is-terracotta' },
 };
@@ -40,22 +42,32 @@ export default function SeasonalSoilAdvisor({
   const [waterAvailability, setWaterAvailability] = useState('moderate');
   const [manualLight, setManualLight] = useState('full-sun');
   const [lightAutoMode, setLightAutoMode] = useState(true);
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const {
     connectionState = 'connecting',
     sensorData = null,
     systemStatus = null,
     weatherData = null,
+    weatherLoading = false,
     fetchRegionWeather,
   } = telemetry || {};
 
+  const activeCoords = REGION_COORDS[regionId] || REGION_COORDS['tn-plains'];
+
   useEffect(() => {
     if (!fetchRegionWeather) return;
-    const coords = REGION_COORDS[regionId] || REGION_COORDS['tn-plains'];
-    fetchRegionWeather(coords.lat, coords.lon, coords.label);
-  }, [regionId, fetchRegionWeather]);
+    fetchRegionWeather(activeCoords.lat, activeCoords.lon, activeCoords.label);
+  }, [activeCoords.lat, activeCoords.lon, activeCoords.label, fetchRegionWeather]);
+
+  const handleRetryWeather = () => {
+    if (!fetchRegionWeather) return;
+    fetchRegionWeather(activeCoords.lat, activeCoords.lon, activeCoords.label);
+  };
 
   const hasTelemetry = connectionState === 'connected' && Boolean(sensorData);
+  const isHardwareMode = (systemStatus?.mode || sensorData?.mode) === 'HARDWARE';
   const liveLux =
     hasTelemetry && typeof sensorData?.light_intensity === 'number' && !Number.isNaN(sensorData.light_intensity)
       ? sensorData.light_intensity
@@ -72,14 +84,13 @@ export default function SeasonalSoilAdvisor({
 
   const sensorContext = useMemo(() => {
     if (!hasTelemetry) return null;
-    const isHardware = (systemStatus?.mode || sensorData?.mode) === 'HARDWARE';
     return {
       temperature: typeof sensorData.temperature === 'number' ? sensorData.temperature : null,
       humidity: typeof sensorData.humidity === 'number' ? sensorData.humidity : null,
       lightIntensity: liveLux,
-      sourceLabel: isHardware ? 'Hardware' : 'Simulated Feed',
+      sourceLabel: isHardwareMode ? 'Actual Hardware Readings (ESP8266)' : 'Simulated Demo Readings',
     };
-  }, [hasTelemetry, sensorData, systemStatus, liveLux]);
+  }, [hasTelemetry, sensorData, isHardwareMode, liveLux]);
 
   const weatherAvailable = Boolean(
     weatherData && weatherData.configured && weatherData.status === 'OK' && weatherData.current
@@ -98,21 +109,45 @@ export default function SeasonalSoilAdvisor({
     [regionId, seasonId, waterAvailability, effectiveLight, weatherData, sensorContext]
   );
 
+  const visibleMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return seasonalMatches.filter(({ crop }) => {
+      const catOk = selectedCategory === 'All' || crop.category === selectedCategory;
+      if (!catOk) return false;
+      if (!q) return true;
+      return (
+        crop.name.toLowerCase().includes(q) ||
+        crop.category.toLowerCase().includes(q) ||
+        crop.botanicalName.toLowerCase().includes(q) ||
+        (Array.isArray(crop.aliases) && crop.aliases.some((a) => a.toLowerCase().includes(q)))
+      );
+    });
+  }, [seasonalMatches, selectedCategory, searchQuery]);
+
+  const rainMm = weatherData?.current?.rain_mm;
+  const rainProb = weatherData?.current?.rain_probability_pct;
+  let rainNote = 'Live Open-Meteo weather';
+  if (typeof rainMm === 'number' && rainMm > 0) {
+    rainNote = `Rainfall: ${rainMm} mm`;
+  } else if (typeof rainProb === 'number') {
+    rainNote = `Rain chance: ${rainProb}%`;
+  }
+
   return (
     <div className="afi-stack" data-testid="afi-seasonal-soil">
       <div className="afi-two-col">
         <section className="afi-card">
           <div className="afi-card-head">
             <div>
-              <span className="afi-eyebrow">CLIMATE &amp; AUTO-DETECTED INPUTS</span>
+              <span className="afi-eyebrow">CLIMATE &amp; GROWING CONDITIONS</span>
               <h2 className="afi-h2">Seasonal Crop Selector</h2>
             </div>
-            <span className="afi-badge is-olive">AUTO SEASON · SENSOR LIGHT</span>
+            <span className="afi-badge is-olive">Auto Season &amp; Light</span>
           </div>
 
           <div className="afi-form-grid">
             <label className="afi-field">
-              <span>Region / Polyhouse</span>
+              <span>Region / Growing Area</span>
               <select value={regionId} onChange={(e) => setRegionId(e.target.value)}>
                 {REGIONS.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -158,9 +193,11 @@ export default function SeasonalSoilAdvisor({
 
             <div className="afi-field">
               <div className="afi-field-head-inline">
-                <span>Light Condition</span>
+                <span>Sunlight Condition</span>
                 <span className={`afi-mini-chip ${liveLux !== null ? 'is-olive' : 'is-muted'}`}>
-                  {liveLux !== null ? `BH1750: ${Math.round(liveLux)} lux` : 'Sensor Offline'}
+                  {liveLux !== null
+                    ? `${Math.round(liveLux)} lux (${isHardwareMode ? 'Hardware' : 'Simulated'})`
+                    : 'Sensor Offline'}
                 </span>
               </div>
               <select
@@ -197,113 +234,174 @@ export default function SeasonalSoilAdvisor({
           )}
         </section>
 
-        {/* Live Telemetry & Free Open-Meteo Weather Card */}
+        {/* Live / Simulated Greenhouse Telemetry & Real Outdoor Weather Card */}
         <section className="afi-card">
           <div className="afi-card-head">
             <div>
-              <span className="afi-eyebrow">LIVE TELEMETRY &amp; OUTDOOR WEATHER</span>
+              <span className="afi-eyebrow">GREENHOUSE SENSORS &amp; LOCAL WEATHER</span>
               <h2 className="afi-h2">Sensor &amp; Weather Feed</h2>
             </div>
-            <span className={`afi-badge ${weatherAvailable ? 'is-olive' : 'is-muted'}`}>
-              {weatherAvailable ? 'OPEN-METEO LIVE' : 'WEATHER UNREACHABLE'}
-            </span>
+
+            <div className="afi-head-controls">
+              <span className={`afi-badge ${weatherLoading ? 'is-amber' : weatherAvailable ? 'is-olive' : 'is-muted'}`}>
+                {weatherLoading ? 'Loading Weather...' : weatherAvailable ? 'Outdoor Weather Live' : 'Weather Unavailable'}
+              </span>
+              <button
+                type="button"
+                className="afi-btn-outline"
+                onClick={handleRetryWeather}
+                disabled={weatherLoading}
+              >
+                {weatherLoading ? 'Checking...' : 'Retry'}
+              </button>
+            </div>
           </div>
 
           <div className="afi-visual-tiles-2x2">
             <div className="afi-vtile is-cream">
-              <span>BH1750 LIGHT</span>
+              <span>GREENHOUSE LIGHT</span>
               <strong>{liveLux !== null ? `${Math.round(liveLux)} lux` : '--'}</strong>
-              <small>{effectiveLight === 'full-sun' ? 'Full Sun Band' : 'Partial Shade Band'}</small>
+              <small>
+                {hasTelemetry
+                  ? isHardwareMode
+                    ? 'Actual BH1750 Hardware'
+                    : 'Simulated Demo Reading'
+                  : 'Sensor offline'}
+              </small>
             </div>
             <div className="afi-vtile is-sage">
-              <span>AIR TEMP (SHT31)</span>
+              <span>GREENHOUSE AIR TEMP</span>
               <strong>{sensorContext?.temperature != null ? `${sensorContext.temperature.toFixed(1)} °C` : '--'}</strong>
-              <small>{hasTelemetry ? sensorContext.sourceLabel : 'Sensor offline'}</small>
+              <small>
+                {hasTelemetry ? sensorContext.sourceLabel : 'Sensor offline'}
+              </small>
             </div>
             <div className="afi-vtile is-citrus">
               <span>OUTDOOR WEATHER</span>
               <strong>
-                {weatherAvailable && typeof weatherData.current.temperature_c === 'number'
-                  ? `${weatherData.current.temperature_c.toFixed(1)} °C`
-                  : 'UNAVAILABLE'}
+                {weatherLoading
+                  ? 'Loading...'
+                  : weatherAvailable && typeof weatherData.current.temperature_c === 'number'
+                    ? `${weatherData.current.temperature_c.toFixed(1)} °C`
+                    : 'Unavailable'}
               </strong>
               <small>
-                {weatherAvailable
-                  ? `${weatherData.current.location} · ${weatherData.current.condition}`
-                  : 'Needs internet for Open-Meteo'}
+                {weatherLoading
+                  ? `Checking ${activeCoords.label}...`
+                  : weatherAvailable
+                    ? `${weatherData.current.location} · ${weatherData.current.condition}`
+                    : 'Outdoor weather is unavailable right now.'}
               </small>
             </div>
             <div className="afi-vtile">
-              <span>OUTDOOR RH / RAIN</span>
+              <span>OUTDOOR HUMIDITY &amp; RAIN</span>
               <strong>
-                {weatherAvailable && typeof weatherData.current.humidity_pct === 'number'
-                  ? `${Math.round(weatherData.current.humidity_pct)}%`
-                  : '--'}
+                {weatherLoading
+                  ? 'Loading...'
+                  : weatherAvailable && typeof weatherData.current.humidity_pct === 'number'
+                    ? `${Math.round(weatherData.current.humidity_pct)}%`
+                    : 'Unavailable'}
               </strong>
               <small>
-                {weatherAvailable && typeof weatherData.current.rain_probability_pct === 'number'
-                  ? `Rain prob: ${weatherData.current.rain_probability_pct}%`
-                  : 'Free Open-Meteo (No API key)'}
+                {weatherAvailable
+                  ? rainNote
+                  : 'Click Retry to check outdoor weather again.'}
               </small>
             </div>
           </div>
         </section>
       </div>
 
-      {/* Visual Crop Recommendation Cards */}
+      {/* Category Filter + Search + Expanded Plant Catalogue Cards */}
       <section className="afi-card">
         <div className="afi-card-head">
-          <h2 className="afi-h2">Recommended Crops</h2>
-          <span className="afi-meta-text">{seasonalMatches.filter((m) => m.tier === 'RECOMMENDED').length} strong matches</span>
+          <div>
+            <h2 className="afi-h2">Recommended Crops ({visibleMatches.length})</h2>
+            <span className="afi-meta-text">
+              Browse 35 crops across Vegetables, Fruits, Herbs, Flowers, Cereals &amp; Commercial Crops
+            </span>
+          </div>
+
+          <div className="afi-search-wrap">
+            <input
+              type="search"
+              className="afi-search-input"
+              placeholder="Search crops (e.g. Tomato, Mango, Tulsi, Ragi...)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Filter recommended crops"
+            />
+          </div>
         </div>
 
-        <div className="afi-rec-grid">
-          {seasonalMatches.map(({ crop, tier, summaryLine }) => {
-            const tierMeta = TIER_LABELS[tier] || TIER_LABELS.LOW_FIT;
-            return (
-              <article key={crop.id} className="afi-rec-card">
-                <div className="afi-rec-media">
-                  <img src={crop.image} alt={crop.name} className="afi-crop-img" loading="lazy" />
-                  <span className={`afi-badge afi-rec-badge ${tierMeta.cls}`}>{tierMeta.label}</span>
-                </div>
+        <div className="afi-cat-bar" role="tablist" aria-label="Crop Categories">
+          {CROP_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === cat}
+              className={`afi-cat-pill ${selectedCategory === cat ? 'is-active' : ''}`}
+              onClick={() => setSelectedCategory(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
 
-                <div className="afi-rec-body">
-                  <div className="afi-rec-title-row">
-                    <div>
-                      <h3 className="afi-h3">{crop.name}</h3>
-                      <span className="afi-botanical">{crop.category}</span>
+        {visibleMatches.length > 0 ? (
+          <div className="afi-rec-grid">
+            {visibleMatches.map(({ crop, tier, summaryLine }) => {
+              const tierMeta = TIER_LABELS[tier] || TIER_LABELS.LOW_FIT;
+              return (
+                <article key={crop.id} className="afi-rec-card">
+                  <div className="afi-rec-media">
+                    <CropThumbnail crop={crop} className="afi-crop-img" variant="card" />
+                    <span className={`afi-badge afi-rec-badge ${tierMeta.cls}`}>{tierMeta.label}</span>
+                  </div>
+
+                  <div className="afi-rec-body">
+                    <div className="afi-rec-title-row">
+                      <div>
+                        <h3 className="afi-h3">{crop.name}</h3>
+                        <span className="afi-botanical">{crop.category}</span>
+                      </div>
+                      <span className="afi-pill-subtle">{crop.waterDemandLevel}</span>
                     </div>
-                    <span className="afi-pill-subtle">{crop.waterDemandLevel}</span>
-                  </div>
 
-                  <p className="afi-concise-line">{summaryLine}</p>
+                    <p className="afi-concise-line">{summaryLine}</p>
 
-                  <div className="afi-mini-metrics">
-                    <span>Sowing: <strong>{crop.plantingPeriod.split('(')[0].trim()}</strong></span>
-                    <span>Cycle: <strong>{crop.growingDuration.split(';')[0].trim()}</strong></span>
-                  </div>
+                    <div className="afi-mini-metrics">
+                      <span>Planting: <strong>{crop.plantingPeriod.split('(')[0].trim()}</strong></span>
+                      <span>Harvest: <strong>{crop.growingDuration.split(',')[0].trim()}</strong></span>
+                    </div>
 
-                  <div className="afi-card-actions">
-                    <button
-                      type="button"
-                      className="afi-btn-outline"
-                      onClick={() => onInspectCrop(crop.id)}
-                    >
-                      Guide →
-                    </button>
-                    <button
-                      type="button"
-                      className="afi-btn-terracotta-ghost"
-                      onClick={() => onEstimateProfit(crop.id)}
-                    >
-                      Profit →
-                    </button>
+                    <div className="afi-card-actions">
+                      <button
+                        type="button"
+                        className="afi-btn-outline"
+                        onClick={() => onInspectCrop(crop.id)}
+                      >
+                        Read Growing Guide →
+                      </button>
+                      <button
+                        type="button"
+                        className="afi-btn-terracotta-ghost"
+                        onClick={() => onEstimateProfit(crop.id)}
+                      >
+                        Profit &amp; Price →
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="afi-empty-note">
+            No crops match &ldquo;{searchQuery}&rdquo; in <strong>{selectedCategory}</strong>. Try switching to <strong>All</strong> or clearing your search.
+          </div>
+        )}
       </section>
     </div>
   );
