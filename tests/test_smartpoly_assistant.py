@@ -15,6 +15,11 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from smartpoly_assistant import OUT_OF_DOMAIN_RESPONSE
+from smartpoly_kb import (
+    KNOWLEDGE_CHUNKS,
+    _get_or_build_kb_index,
+    retrieve_kb_chunks,
+)
 from tests.security_test import _PureASGIAppClient
 
 
@@ -356,6 +361,65 @@ class TestSmartPolyAssistantUpgrade(unittest.TestCase):
                 res = self._chat(client, q)
                 self.assertTrue(res["in_domain"], f"Should allow: {q}")
                 self.assertIn(expected, res["reply"].lower(), f"Bad reply for {q}: {res['reply']}")
+
+    def test_04_hybrid_rag_retrieval_multilingual_typos_and_safety(self):
+        """Verifies pure-Python Hybrid TF-IDF + char_wb + keyword RAG caching, UTF-8, typos, and domain safety."""
+        # 1. Exact 17 chunk IDs & cached singleton index (never rebuilt per request)
+        self.assertEqual(len(KNOWLEDGE_CHUNKS), 17)
+        idx1 = _get_or_build_kb_index()
+        idx2 = _get_or_build_kb_index()
+        self.assertIs(idx1, idx2)
+
+        # 2. Empty, whitespace, punctuation, and non-positive top_k safety
+        for bad_q in ("", "   ", "\t\n", "?!..."):
+            self.assertEqual(retrieve_kb_chunks(bad_q, top_k=2), [], f"Expected [] for {bad_q!r}")
+        self.assertEqual(retrieve_kb_chunks("What is BH1750?", top_k=0), [])
+
+        # 3. English, Tamil Unicode, Tanglish, paraphrased, and spelling typo variations
+        cases = [
+            ("What is BH1750?", "sensor_bh1750"),
+            ("Explain SHT31 air sensor", "sensor_sht31"),
+            ("How does FC-28 probe work?", "sensor_fc28"),
+            ("what happens when air becomes humid inside tray?", "sensor_sht31"),
+            ("pachai kudil epdi work aagum", "concept_greenhouse"),
+            ("பசுமைக்குடில் எவ்வாறு இயங்கும்?", "concept_greenhouse"),
+            ("சென்சார் ஒளி lux", "sensor_bh1750"),
+            ("விசிறி தானியங்கி", "concept_iot_precision_pm"),
+            ("tulashi temprature", "sensor_sht31"),
+            ("temprture hmidity", "sensor_sht31"),
+            ("blndr virtual", "concept_digital_twin"),
+            ("grnhouse polythene", "concept_greenhouse"),
+            ("exhaust fan hysterisis cutoff", "ml_predictive_fan"),
+            ("TNAU 1 acre tulsi revenue", "module_economics"),
+        ]
+        for query, expected_id in cases:
+            hits = retrieve_kb_chunks(query, top_k=2)
+            self.assertTrue(hits, f"Expected Hybrid RAG hits for {query!r}")
+            self.assertLessEqual(len(hits), 2)
+            hit_ids = [h["id"] for h in hits]
+            self.assertIn(expected_id, hit_ids, f"Expected {expected_id} in {hit_ids} for {query!r}")
+            # Preserve exact UTF-8 Tamil / English keys in returned chunk dicts
+            self.assertTrue({"id", "module", "keywords", "en", "tanglish", "ta"}.issubset(hits[0].keys()))
+
+        # 4. Out-of-domain prompts must NEVER pass retrieval threshold or assistant line 254 guard
+        unrelated_queries = [
+            "Tell me about Eiffel Tower",
+            "Who is Albert Einstein?",
+            "How do I tie a necktie?",
+            "Explain quantum physics black holes",
+            "Recommend a good gaming laptop",
+            "Write a SQL query to join tables",
+            "How to invest in mutual funds?",
+            "How does photosynthesis work on Jupiter?",
+            "கணினி என்றால் என்ன?",
+            "இன்று வியாழக்கிழமையா?",
+        ]
+        with _PureASGIAppClient(self.api.app) as client:
+            for uq in unrelated_queries:
+                self.assertEqual(retrieve_kb_chunks(uq, top_k=1), [], f"False RAG hit on unrelated query: {uq!r}")
+                out = self._chat(client, uq)
+                self.assertFalse(out["in_domain"], f"Out-of-domain slipped through chat guard: {uq!r}")
+                self.assertEqual(out["reply"], OUT_OF_DOMAIN_RESPONSE, f"Wrong fallback reply for: {uq!r}")
 
 
 if __name__ == "__main__":

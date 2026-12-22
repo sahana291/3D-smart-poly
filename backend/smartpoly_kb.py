@@ -8,6 +8,7 @@ in the implemented SMARTPOLY codebase (no invented specs, yields, prices, or ML 
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 import math
 import re
@@ -317,34 +318,240 @@ KNOWLEDGE_CHUNKS: list[dict[str, Any]] = [
 ]
 
 
+_RAG_STOPWORDS = frozenset({
+    "a", "about", "also", "an", "and", "are", "as", "at", "bad", "be", "best", "better",
+    "between", "by", "can", "could", "do", "does", "every", "explain", "find", "for",
+    "from", "get", "give", "good", "great", "help", "helpful", "how", "i", "in", "into",
+    "is", "it", "its", "keep", "large", "let", "like", "look", "made", "make", "many",
+    "me", "more", "most", "much", "my", "need", "new", "nice", "now", "of", "old", "on",
+    "only", "or", "our", "please", "recommend", "recommended", "say", "see", "set",
+    "should", "show", "small", "suggest", "tell", "that", "the", "their", "this", "to",
+    "us", "use", "used", "using", "very", "want", "was", "way", "we", "what", "when",
+    "where", "which", "who", "why", "will", "with", "work", "working", "works", "would",
+    "you", "your",
+})
+
+_HYBRID_MIN_SCORE = 0.12
+_CHAR_ONLY_TYPO_MIN_SCORE = 0.195
+_KB_HYBRID_INDEX: dict[str, Any] | None = None
+
+
 def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9\u0b80-\u0bff]+", (text or "").lower())
 
 
-def retrieve_kb_chunks(query: str, top_k: int = 2) -> list[dict[str, Any]]:
-    """Lightweight BM25-style keyword/overlap RAG retriever over verified SMARTPOLY chunks."""
-    q_tokens = set(_tokenize(query))
-    q_lower = (query or "").lower()
+def _extract_word_ngrams(tokens: list[str], drop_stopwords: bool = False) -> Counter[str]:
+    """Extracts 1-gram and 2-gram terms, preserving UTF-8 Tamil/Tanglish/English tokens."""
+    filtered = [t for t in tokens if not (drop_stopwords and t in _RAG_STOPWORDS)]
+    counts: Counter[str] = Counter(filtered)
+    for idx in range(len(tokens) - 1):
+        t1, t2 = tokens[idx], tokens[idx + 1]
+        if drop_stopwords and t1 in _RAG_STOPWORDS and t2 in _RAG_STOPWORDS:
+            continue
+        counts[f"{t1} {t2}"] += 1
+    return counts
+
+
+def _extract_char_wb_ngrams(tokens: list[str], min_n: int = 3, max_n: int = 5) -> Counter[str]:
+    """Extracts word-boundary padded character n-grams (3-5) for typos and Tanglish/Tamil stems."""
+    counts: Counter[str] = Counter()
+    for tok in tokens:
+        if tok in _RAG_STOPWORDS or len(tok) < 2:
+            continue
+        padded = f" {tok} "
+        plen = len(padded)
+        for n in range(min_n, max_n + 1):
+            if plen < n:
+                continue
+            for idx in range(plen - n + 1):
+                counts[padded[idx : idx + n]] += 1
+    return counts
+
+
+def _build_tfidf_matrix(doc_term_counts: list[Counter[str]]) -> tuple[dict[str, float], list[dict[str, float]]]:
+    """Computes smooth IDF weights and L2-normalized sparse TF-IDF document vectors."""
+    num_docs = len(doc_term_counts)
+    df: Counter[str] = Counter()
+    for counts in doc_term_counts:
+        for term in counts:
+            df[term] += 1
+
+    idf = {
+        term: math.log((num_docs + 1.0) / (freq + 1.0)) + 1.0
+        for term, freq in df.items()
+    }
+
+    vectors: list[dict[str, float]] = []
+    for counts in doc_term_counts:
+        weighted = {
+            term: (1.0 + math.log(tf)) * idf[term]
+            for term, tf in counts.items()
+            if tf > 0
+        }
+        norm = math.sqrt(sum(val * val for val in weighted.values()))
+        if norm > 0.0:
+            vectors.append({term: val / norm for term, val in weighted.items()})
+        else:
+            vectors.append({})
+    return idf, vectors
+
+
+def _cosine_similarity_sparse(query_counts: Counter[str], idf: dict[str, float], doc_vec: dict[str, float]) -> float:
+    """Computes cosine similarity between L2-normalized query TF-IDF vector and a cached doc vector."""
+    if not query_counts or not doc_vec:
+        return 0.0
+    q_weights: dict[str, float] = {}
+    q_sq = 0.0
+    for term, tf in query_counts.items():
+        if tf <= 0:
+            continue
+        term_idf = idf.get(term)
+        if term_idf is None:
+            continue
+        w = (1.0 + math.log(tf)) * term_idf
+        q_weights[term] = w
+        q_sq += w * w
+    if q_sq <= 0.0:
+        return 0.0
+    q_norm = math.sqrt(q_sq)
+    dot = 0.0
+    for term, qw in q_weights.items():
+        dw = doc_vec.get(term)
+        if dw is not None:
+            dot += (qw / q_norm) * dw
+    return dot
+
+
+def _get_or_build_kb_index() -> dict[str, Any]:
+    """
+    Builds and caches per-language-variant (en, tanglish, ta) TF-IDF word & char_wb
+    vectors across all 17 chunks once at import/startup so queries never dilute scores
+    across mixed scripts or rebuild matrices.
+    """
+    global _KB_HYBRID_INDEX
+    if _KB_HYBRID_INDEX is not None:
+        return _KB_HYBRID_INDEX
+
+    word_docs: list[Counter[str]] = []
+    char_docs: list[Counter[str]] = []
+    chunk_token_sets: list[set[str]] = []
+    variant_map: list[list[int]] = []
+
+    for chunk in KNOWLEDGE_CHUNKS:
+        header = f"{chunk.get('module') or ''} {' '.join(str(k) for k in chunk.get('keywords', []))}"
+        merged_tokens: set[str] = set()
+        v_indices: list[int] = []
+        for lang_key in ("en", "tanglish", "ta"):
+            body = str(chunk.get(lang_key) or "").strip()
+            if not body:
+                continue
+            tokens = _tokenize(f"{header} {body}")
+            merged_tokens.update(tokens)
+            v_indices.append(len(word_docs))
+            word_docs.append(_extract_word_ngrams(tokens, drop_stopwords=True))
+            char_docs.append(_extract_char_wb_ngrams(tokens, min_n=3, max_n=5))
+        chunk_token_sets.append(merged_tokens)
+        variant_map.append(v_indices)
+
+    word_idf, word_vecs = _build_tfidf_matrix(word_docs)
+    char_idf, char_vecs = _build_tfidf_matrix(char_docs)
+
+    _KB_HYBRID_INDEX = {
+        "chunks": KNOWLEDGE_CHUNKS,
+        "variant_map": variant_map,
+        "word_idf": word_idf,
+        "word_vecs": word_vecs,
+        "char_idf": char_idf,
+        "char_vecs": char_vecs,
+        "chunk_token_sets": chunk_token_sets,
+    }
+    return _KB_HYBRID_INDEX
+
+
+def _score_kb_chunks_hybrid(query: str) -> list[tuple[float, dict[str, Any]]]:
+    """Scores chunks using cached TF-IDF word n-grams, char_wb n-grams, and keyword overlap."""
+    q_clean = (query or "").strip()
+    if not q_clean:
+        return []
+    q_tokens = _tokenize(q_clean)
     if not q_tokens:
         return []
 
+    q_lower = q_clean.lower()
+    q_token_set = set(q_tokens)
+    q_content_tokens = {t for t in q_tokens if t not in _RAG_STOPWORDS and len(t) >= 2}
+    q_word_counts = _extract_word_ngrams(q_tokens, drop_stopwords=True)
+    q_char_counts = _extract_char_wb_ngrams(q_tokens, min_n=3, max_n=5)
+
+    if not q_word_counts and not q_char_counts:
+        return []
+
+    index = _get_or_build_kb_index()
+    chunks = index["chunks"]
+    variant_map = index["variant_map"]
+    word_idf = index["word_idf"]
+    word_vecs = index["word_vecs"]
+    char_idf = index["char_idf"]
+    char_vecs = index["char_vecs"]
+    chunk_token_sets = index["chunk_token_sets"]
+
     scored: list[tuple[float, dict[str, Any]]] = []
-    for chunk in KNOWLEDGE_CHUNKS:
-        score = 0.0
-        for kw in chunk["keywords"]:
+    for idx, chunk in enumerate(chunks):
+        kw_raw = 0.0
+        for kw in chunk.get("keywords", []):
             if " " in kw:
                 if kw in q_lower:
-                    score += 3.5
-            elif kw in q_tokens:
-                score += 2.2
-        doc_tokens = set(_tokenize(chunk["en"]))
-        overlap = len(q_tokens & doc_tokens)
-        score += min(3.0, overlap * 0.45)
-        if score > 0.5:
-            scored.append((score, chunk))
+                    kw_raw += 3.5
+            elif kw in q_token_set:
+                kw_raw += 2.2
+
+        doc_overlap = len(q_content_tokens & chunk_token_sets[idx])
+        kw_combined = kw_raw + min(2.0, doc_overlap * 0.45)
+        kw_norm = min(1.0, kw_combined / 6.0)
+
+        v_indices = variant_map[idx]
+        word_cos = max(
+            (_cosine_similarity_sparse(q_word_counts, word_idf, word_vecs[vi]) for vi in v_indices),
+            default=0.0,
+        )
+        char_cos = max(
+            (_cosine_similarity_sparse(q_char_counts, char_idf, char_vecs[vi]) for vi in v_indices),
+            default=0.0,
+        )
+
+        hybrid_score = 0.45 * word_cos + 0.30 * char_cos + 0.25 * kw_norm
+
+        # Conservative lexical signal gate to prevent unrelated out-of-domain noise passing domain guard
+        has_keyword_signal = kw_raw >= 2.0
+        has_word_signal = doc_overlap >= 1 and word_cos >= 0.06
+        has_blended_typo_signal = word_cos >= 0.025 and char_cos >= 0.14
+        has_pure_typo_signal = char_cos >= _CHAR_ONLY_TYPO_MIN_SCORE
+
+        if (
+            hybrid_score >= _HYBRID_MIN_SCORE
+            and (has_keyword_signal or has_word_signal or has_blended_typo_signal)
+        ) or has_pure_typo_signal:
+            scored.append((hybrid_score, chunk))
 
     scored.sort(key=lambda item: item[0], reverse=True)
+    return scored
+
+
+def retrieve_kb_chunks(query: str, top_k: int = 2) -> list[dict[str, Any]]:
+    """
+    Hybrid lexical RAG retriever combining cached TF-IDF word n-grams (1-2),
+    character n-grams (3-5 char_wb for typos/Tanglish/Tamil variations),
+    existing keyword overlap scoring, and cosine similarity.
+    Note: Performs lexical/morphological similarity matching (not neural embeddings).
+    """
+    if top_k <= 0 or not isinstance(query, str) or not query.strip():
+        return []
+    scored = _score_kb_chunks_hybrid(query)
     return [item[1] for item in scored[:top_k]]
+
+
+# Build and warm cache once on module import
+_get_or_build_kb_index()
 
 
 # ---------------------------------------------------------------------------
