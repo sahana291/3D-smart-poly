@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -9,44 +10,22 @@ function clamp(v, min, max) {
  * vs Tamil Nadu Plains Summer (>35°C), overlaid with live backend temperature.
  */
 export function RoseTemperatureComparisonChart({ liveTemp, hasLiveSensor }) {
+  const { t } = useLanguage();
   const minT = 10;
   const maxT = 42;
-  const toPct = (t) => clamp(((t - minT) / (maxT - minT)) * 100, 0, 100);
+  const toPct = (tVal) => clamp(((tVal - minT) / (maxT - minT)) * 100, 0, 100);
 
-  const bands = [
-    {
-      label: 'Cool-Climate Rose Optimum',
-      range: '15 – 25 °C',
-      start: 15,
-      end: 25,
-      color: '#16A66A',
-      note: 'Target moderate regime for cool-climate cut-rose varieties (TNAU)',
-    },
-    {
-      label: 'Plains Daytime Sunny Range',
-      range: '25 – 30 °C',
-      start: 25,
-      end: 30,
-      color: '#3985E8',
-      note: 'Tolerated by plains-adapted varieties (e.g. Edward Rose) with adequate irrigation',
-    },
-    {
-      label: 'SMARTPOLY Fan Hysteresis Band',
-      range: '28 – 32 °C',
-      start: 28,
-      end: 32,
-      color: '#E6A23C',
-      note: 'Programmed prototype fan control band (≤28°C OFF / ≥32°C ON — ventilation, not cooling)',
-    },
-    {
-      label: 'Tamil Nadu Plains Summer',
-      range: '> 35 °C (up to 40+ °C)',
-      start: 35,
-      end: 41,
-      color: '#E84B87',
-      note: 'High-heat stress zone: risk of bud drop, smaller blooms, fading, shorter stems',
-    },
+  const translatedBands = Array.isArray(t('charts.roseBands')) ? t('charts.roseBands') : [];
+  const bandGeometry = [
+    { start: 15, end: 25, color: '#16A66A' },
+    { start: 25, end: 30, color: '#3985E8' },
+    { start: 28, end: 32, color: '#E6A23C' },
+    { start: 35, end: 41, color: '#E84B87' },
   ];
+  const bands = bandGeometry.map((geom, idx) => ({
+    ...geom,
+    ...(translatedBands[idx] || {}),
+  }));
 
   const livePct = hasLiveSensor && typeof liveTemp === 'number' ? toPct(liveTemp) : null;
 
@@ -54,11 +33,11 @@ export function RoseTemperatureComparisonChart({ liveTemp, hasLiveSensor }) {
     <div className="rp-thermal-chart">
       <div className="sp-panel-head">
         <div>
-          <h3 className="sp-h3">Temperature Regime Comparison (°C)</h3>
+          <h3 className="sp-h3">{t('charts.roseTempCompare')}</h3>
         </div>
         {hasLiveSensor && typeof liveTemp === 'number' && (
           <span className={`sp-badge-tone ${liveTemp >= 35 ? 'is-coral' : liveTemp <= 25 ? 'is-emerald' : 'is-amber'}`}>
-            LIVE BACKEND: {liveTemp.toFixed(2)} °C
+            {t('charts.roseLiveBackend', { temp: liveTemp.toFixed(2) })}
           </span>
         )}
       </div>
@@ -111,10 +90,14 @@ export function RoseTemperatureComparisonChart({ liveTemp, hasLiveSensor }) {
  * Healthy vs Heat-Stressed Rose Botanical SVG Comparison (Section 3).
  */
 export function HealthyVsHeatStressedSvg() {
+  const { t } = useLanguage();
+  const healthyBullets = Array.isArray(t('charts.roseHealthyBullets')) ? t('charts.roseHealthyBullets') : [];
+  const stressBullets = Array.isArray(t('charts.roseStressBullets')) ? t('charts.roseStressBullets') : [];
+
   return (
     <div className="rp-stress-compare">
       <div className="rp-stress-half is-healthy">
-        <span className="rp-stress-badge is-green">MODERATE RANGE (15–25 °C)</span>
+        <span className="rp-stress-badge is-green">{t('charts.roseModRange')}</span>
         <svg viewBox="0 0 180 155" className="rp-stress-svg" aria-hidden="true">
           <line x1="20" y1="138" x2="160" y2="138" stroke="#A5C94A" strokeWidth="2.5" />
           {/* Tall vigorous stem */}
@@ -134,16 +117,16 @@ export function HealthyVsHeatStressedSvg() {
           <circle cx="90" cy="32" r="6" fill="#A61C51" />
           <circle cx="90" cy="32" r="2.2" fill="#E6A23C" />
         </svg>
-        <div className="rp-stress-title">Healthy Bud &amp; Full Bloom</div>
+        <div className="rp-stress-title">{t('charts.roseHealthyTitle')}</div>
         <ul className="rp-stress-bullets">
-          <li>Long, sturdy flowering stems</li>
-          <li>Full petal count &amp; rich colour retention</li>
-          <li>Consistent bud formation</li>
+          {healthyBullets.map((b) => (
+            <li key={b}>{b}</li>
+          ))}
         </ul>
       </div>
 
       <div className="rp-stress-half is-stressed">
-        <span className="rp-stress-badge is-coral">EXCESSIVE HEAT (&gt; 35 °C)</span>
+        <span className="rp-stress-badge is-coral">{t('charts.roseHeatRange')}</span>
         <svg viewBox="0 0 180 155" className="rp-stress-svg" aria-hidden="true">
           <line x1="20" y1="138" x2="160" y2="138" stroke="#E6A23C" strokeWidth="2.5" />
           {/* Shorter drooping stem */}
@@ -158,11 +141,11 @@ export function HealthyVsHeatStressedSvg() {
           <circle cx="80" cy="70" r="11" fill="#F09CB9" />
           <circle cx="80" cy="70" r="5.5" fill="#E84B87" />
         </svg>
-        <div className="rp-stress-title">Heat Stress &amp; Quality Loss</div>
+        <div className="rp-stress-title">{t('charts.roseStressTitle')}</div>
         <ul className="rp-stress-bullets">
-          <li>Shorter stems &amp; smaller, faded flowers</li>
-          <li>Premature bud drop under water &amp; heat stress</li>
-          <li>Higher pest &amp; humidity-disease vulnerability</li>
+          {stressBullets.map((b) => (
+            <li key={b}>{b}</li>
+          ))}
         </ul>
       </div>
     </div>
@@ -173,53 +156,23 @@ export function HealthyVsHeatStressedSvg() {
  * Interactive 5-Stage Rose Growth Visual Simulator (Section 6: Favourable vs Excessive Heat Stress).
  */
 export function RoseGrowthSimulatorVisual() {
+  const { t } = useLanguage();
   const [scenario, setScenario] = useState('favourable'); // 'favourable' | 'heat'
   const [selectedStage, setSelectedStage] = useState(3); // 0..4
 
   const isFavourable = scenario === 'favourable';
+  const stageTexts = Array.isArray(t('charts.roseStages')) ? t('charts.roseStages') : [];
 
   const stages = [
-    {
-      name: 'Seedling',
-      fav: 'Strong root establishment in moist well-drained loam',
-      heat: 'Slow initial root anchor under dry surface heat',
-      stemH: isFavourable ? 30 : 22,
-      bud: false,
-      bloom: false,
-    },
-    {
-      name: 'Vegetative Growth',
-      fav: 'Vigorous cane elongation and dense compound leaves',
-      heat: 'Shorter internodes and mild midday leaf curl',
-      stemH: isFavourable ? 56 : 40,
-      bud: false,
-      bloom: false,
-    },
-    {
-      name: 'Bud Formation',
-      fav: 'Tight, healthy green-sepaled buds form uniformly',
-      heat: 'Irregular bud development and bud-drop risk',
-      stemH: isFavourable ? 76 : 52,
-      bud: true,
-      bloom: false,
-    },
-    {
-      name: 'Flowering',
-      fav: 'Full multi-petal bloom with rich colour and long stem',
-      heat: 'Smaller flower head, lighter petal colour, shorter stem',
-      stemH: isFavourable ? 90 : 60,
-      bud: true,
-      bloom: true,
-    },
-    {
-      name: 'Harvest',
-      fav: 'Marketable stem length & strong post-harvest vase quality',
-      heat: 'Reduced stem grade and shorter post-harvest life',
-      stemH: isFavourable ? 96 : 64,
-      bud: true,
-      bloom: true,
-    },
-  ];
+    { stemH: isFavourable ? 30 : 22, bud: false, bloom: false },
+    { stemH: isFavourable ? 56 : 40, bud: false, bloom: false },
+    { stemH: isFavourable ? 76 : 52, bud: true, bloom: false },
+    { stemH: isFavourable ? 90 : 60, bud: true, bloom: true },
+    { stemH: isFavourable ? 96 : 64, bud: true, bloom: true },
+  ].map((s, idx) => ({
+    ...s,
+    ...(stageTexts[idx] || {}),
+  }));
 
   const active = stages[selectedStage];
 
@@ -227,9 +180,9 @@ export function RoseGrowthSimulatorVisual() {
     <div className="sp-panel rp-sim-panel">
       <div className="sp-panel-head">
         <div>
-          <h3 className="sp-h3">Interactive Rose Growth Stage Comparison</h3>
+          <h3 className="sp-h3">{t('charts.roseSimTitle')}</h3>
           <span className="sp-panel-meta">
-            Switch between Favourable Conditions and Excessive Heat Stress across all 5 stages
+            {t('charts.roseSimSub')}
           </span>
         </div>
       </div>
@@ -241,14 +194,14 @@ export function RoseGrowthSimulatorVisual() {
             className={`sp-tab-btn ${isFavourable ? 'is-active' : ''}`}
             onClick={() => setScenario('favourable')}
           >
-            Scenario A: Favourable Conditions (15–25 °C)
+            {t('charts.roseScenFav')}
           </button>
           <button
             type="button"
             className={`sp-tab-btn ${!isFavourable ? 'is-active-coral' : ''}`}
             onClick={() => setScenario('heat')}
           >
-            Scenario B: Excessive Heat Stress (&gt; 35 °C)
+            {t('charts.roseScenHeat')}
           </button>
         </div>
       </div>
@@ -261,11 +214,11 @@ export function RoseGrowthSimulatorVisual() {
           return (
             <button
               type="button"
-              key={st.name}
+              key={st.name || idx}
               onClick={() => setSelectedStage(idx)}
               className={`rp-sim-stage-card ${isCurr ? 'is-selected' : ''} ${!isFavourable ? 'is-heat' : ''}`}
             >
-              <span className="rp-sim-idx">STAGE 0{idx + 1}</span>
+              <span className="rp-sim-idx">{t('charts.stageIdxLabel', { idx: idx + 1 })}</span>
               <svg viewBox="0 0 120 135" className="rp-sim-svg" aria-hidden="true">
                 <line x1="16" y1={baseY} x2="104" y2={baseY} stroke={isFavourable ? '#A5C94A' : '#E6A23C'} strokeWidth="2.2" />
                 <path
@@ -333,7 +286,7 @@ export function RoseGrowthSimulatorVisual() {
       </div>
 
       <div className="rp-sim-summary">
-        <strong>Selected ({active.name} · {isFavourable ? 'Favourable' : 'Heat Stress'}):</strong>{' '}
+        <strong>{t('charts.roseSelected', { name: active.name, mode: isFavourable ? t('charts.roseFavWord') : t('charts.roseHeatWord') })}</strong>{' '}
         {isFavourable ? active.fav : active.heat}
       </div>
     </div>
@@ -344,14 +297,15 @@ export function RoseGrowthSimulatorVisual() {
  * Grouped Bar Chart comparing Open-Field vs Protected Polyhouse Rose Economics (Section 7).
  */
 export function RoseEconomicsChart({ openField, polyhouse }) {
+  const { t } = useLanguage();
   const [hovered, setHovered] = useState(null);
   const gOpen = useId();
   const gPoly = useId();
 
   const metrics = [
-    { key: 'gross', label: 'GROSS REVENUE', openVal: openField.gross, polyVal: polyhouse.gross },
-    { key: 'opex', label: 'OPERATING COST', openVal: openField.opex, polyVal: polyhouse.opex },
-    { key: 'net', label: 'EST. ANNUAL NET', openVal: openField.net, polyVal: polyhouse.net },
+    { key: 'gross', label: t('charts.revGross'), openVal: openField.gross, polyVal: polyhouse.gross },
+    { key: 'opex', label: t('charts.roseOpCost'), openVal: openField.opex, polyVal: polyhouse.opex },
+    { key: 'net', label: t('charts.roseEstNet'), openVal: openField.net, polyVal: polyhouse.net },
   ];
 
   const maxAbs = Math.max(
@@ -382,9 +336,9 @@ export function RoseEconomicsChart({ openField, polyhouse }) {
   return (
     <div className="sp-rev-chart-wrap" onMouseLeave={() => setHovered(null)}>
       <div className="sp-chart-head">
-        <span className="sp-chart-title">OPEN-FIELD VS PROTECTED POLYHOUSE (ANNUAL ₹)</span>
+        <span className="sp-chart-title">{t('charts.roseEconChartTitle')}</span>
         <span className="sp-chart-live-read">
-          {hovered ? `${hovered.title}: ₹${Math.round(hovered.val).toLocaleString('en-IN')}` : 'Blue: Open Field · Emerald: Polyhouse'}
+          {hovered ? `${hovered.title}: ₹${Math.round(hovered.val).toLocaleString('en-IN')}` : t('charts.roseEconLegend')}
         </span>
       </div>
 
@@ -436,7 +390,7 @@ export function RoseEconomicsChart({ openField, polyhouse }) {
                 fill={m.key === 'opex' ? '#E84B87' : `url(#${gOpen})`}
                 fillOpacity={m.key === 'opex' ? '0.68' : '1'}
                 className="sp-rev-bar"
-                onMouseEnter={() => setHovered({ title: `Open Field ${m.label}`, val: m.openVal })}
+                onMouseEnter={() => setHovered({ title: `${t('charts.roseOpenField')} ${m.label}`, val: m.openVal })}
               />
               <rect
                 x={cx + 4}
@@ -446,7 +400,7 @@ export function RoseEconomicsChart({ openField, polyhouse }) {
                 rx="4"
                 fill={m.key === 'opex' ? '#E84B87' : `url(#${gPoly})`}
                 className="sp-rev-bar"
-                onMouseEnter={() => setHovered({ title: `Polyhouse ${m.label}`, val: m.polyVal })}
+                onMouseEnter={() => setHovered({ title: `${t('charts.rosePolyhouse')} ${m.label}`, val: m.polyVal })}
               />
 
               <text x={cx - barW / 2 - 4} y={m.openVal >= 0 ? yOpen - 6 : yOpen + hOpen + 13} textAnchor="middle" fill="#2464B8" className="sp-rev-val">

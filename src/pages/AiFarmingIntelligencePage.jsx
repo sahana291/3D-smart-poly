@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import SeasonalSoilAdvisor from '../components/farmingIntelligence/SeasonalSoilAdvisor';
 import CropCultivationGuide from '../components/farmingIntelligence/CropCultivationGuide';
 import InvestmentProfitEstimator from '../components/farmingIntelligence/InvestmentProfitEstimator';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const CUSTOM_CROP_KEY = 'smartpoly_afi_custom_crop_v2';
 
@@ -18,9 +19,9 @@ export const DEFAULT_CUSTOM_CROP = {
 };
 
 const TABS = [
-  { id: 'advisor', label: '01 · Seasonal Crops' },
-  { id: 'guide', label: '02 · Crop Guide' },
-  { id: 'profit', label: '03 · Profit & Mandi' },
+  { id: 'advisor', labelKey: 'farming.tabAdvisor' },
+  { id: 'guide', labelKey: 'farming.tabGuide' },
+  { id: 'profit', labelKey: 'farming.tabProfit' },
 ];
 
 function loadCustomCrop() {
@@ -37,6 +38,7 @@ function loadCustomCrop() {
 }
 
 export default function AiFarmingIntelligencePage({ telemetry }) {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState('advisor');
   const [selectedCropId, setSelectedCropId] = useState('tulsi');
   const [customCrop, setCustomCrop] = useState(loadCustomCrop);
@@ -66,25 +68,25 @@ export default function AiFarmingIntelligencePage({ telemetry }) {
   };
 
   return (
-    <main className="afi-page" aria-label="AI Farming">
+    <main className="afi-page" aria-label={t('farming.pageTitle')}>
       <section className="afi-hero">
         <div className="afi-hero-top">
           <div>
-            <h1 className="afi-hero-title">AI Farming</h1>
+            <h1 className="afi-hero-title">{t('farming.pageTitle')}</h1>
           </div>
 
-          <nav className="afi-tab-bar afi-tab-bar-compact" aria-label="AI Farming Tabs">
-            {TABS.map((t) => {
-              const isActive = activeTab === t.id;
+          <nav className="afi-tab-bar afi-tab-bar-compact" aria-label={t('farming.pageTitle')}>
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
               return (
                 <button
-                  key={t.id}
+                  key={tab.id}
                   type="button"
                   className={`afi-tab-btn ${isActive ? 'is-active' : ''}`}
-                  onClick={() => setActiveTab(t.id)}
+                  onClick={() => setActiveTab(tab.id)}
                   aria-pressed={isActive}
                 >
-                  <span className="afi-tab-title">{t.label}</span>
+                  <span className="afi-tab-title">{t(tab.labelKey)}</span>
                 </button>
               );
             })}

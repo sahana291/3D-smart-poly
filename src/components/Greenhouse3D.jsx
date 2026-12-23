@@ -13,6 +13,7 @@ import {
 import BlenderGreenhouseViewer from './BlenderGreenhouseViewer';
 import CanopyTemperatureCard from './canopy/CanopyTemperatureCard';
 import CanopyOverviewKpis from './canopy/CanopyOverviewKpis';
+import { useLanguage } from '../i18n/LanguageContext';
 
 class ViewerErrorBoundary extends Component {
   constructor(props) {
@@ -247,6 +248,7 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [glbLoaded, setGlbLoaded] = useState(false);
   const [glbError, setGlbError] = useState('');
+  const { lang, t } = useLanguage();
   const [boundsInfo, setBoundsInfo] = useState(() => ({
     variant: 'closed',
     size: GREENHOUSE_MODELS.closed.defaultSize,
@@ -317,12 +319,16 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
     const raw = sensorData?.timestamp;
     try {
       const d = raw ? new Date(raw) : new Date();
-      if (Number.isNaN(d.getTime())) return 'Live Monitoring';
-      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      if (Number.isNaN(d.getTime())) return t('twin.liveMonitoring');
+      return d.toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
     } catch {
-      return 'Live Monitoring';
+      return t('twin.liveMonitoring');
     }
-  }, [sensorData?.timestamp]);
+  }, [sensorData?.timestamp, lang, t]);
 
   const jumpToSensors = useCallback(() => {
     if (onOpenAnalytics) {
@@ -339,14 +345,12 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
         {/* Left Editorial + Live Temperature Trend Column */}
         <div className="canopy-hero-left">
           <div className="canopy-meta-bar">
-            <span className="canopy-kicker">GREENHOUSE OPERATIONS · TULSI</span>
+            <span className="canopy-kicker">{t('twin.tulsiKicker')}</span>
             <span className="canopy-date">{formattedDate}</span>
           </div>
 
-          <h1 className="canopy-hero-h1">A clearer view of growth.</h1>
-          <p className="canopy-hero-sub">
-            Monitor climate, soil moisture, light intensity, and ventilation in real time for healthier Tulsi cultivation.
-          </p>
+          <h1 className="canopy-hero-h1">{t('twin.tulsiHeroTitle')}</h1>
+          <p className="canopy-hero-sub">{t('twin.tulsiHeroSub')}</p>
 
           <CanopyTemperatureCard
             sensorData={sensorData}
@@ -355,7 +359,7 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
             isHardware={(systemStatus?.mode || sensorData?.mode) === 'HARDWARE'}
             targetMin={20}
             targetMax={32}
-            targetLabel="Target Range"
+            targetLabel={t('sensors.targetRange')}
             onInspectDetail={jumpToSensors}
           />
         </div>
@@ -369,7 +373,7 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
           {!glbLoaded && (
             <div className="stage-loading" role="status" aria-live="polite">
               <div className="spinner-rect" />
-              <span>LOADING MODEL...</span>
+              <span>{t('twin.loadingModel')}</span>
             </div>
           )}
 
@@ -408,10 +412,10 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
           {/* Bottom-left camera controls: Reset Camera & Fullscreen */}
           <div className="canopy-stage-controls-left" role="group" aria-label="Camera Controls">
             <button type="button" className="canopy-glass-btn" onClick={handleResetCamera}>
-              RESET CAMERA
+              {t('twin.resetCamera')}
             </button>
             <button type="button" className="canopy-glass-btn" onClick={handleToggleFullscreen}>
-              {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
+              {isFullscreen ? t('twin.exitFullscreen') : t('twin.fullscreen')}
             </button>
           </div>
 
@@ -423,7 +427,7 @@ export default function Greenhouse3D({ telemetry, onOpenAnalytics }) {
               onClick={handleToggleOpen}
               aria-pressed={isOpen}
             >
-              {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
+              {isOpen ? t('twin.closeGreenhouse') : t('twin.openGreenhouse')}
             </button>
           </div>
         </main>

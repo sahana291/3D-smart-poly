@@ -1,0 +1,914 @@
+================================================================================
+DOCUMENT 01: project_overview.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY Project Overview
+
+## 1. Introduction & Purpose
+**SMARTPOLY** (package name `greenspace-smart-greenhouse` in `package.json`) is an IoT-enabled Smart Greenhouse Monitoring, Exhaust Fan Automation, 3D Digital Twin, Plant Stress Intelligence, and AI Farming Decision Support platform built around a **`60 x 40 cm`** miniature prototype greenhouse cultivating **Tulsi** (*Ocimum tenuiflorum*) and **Rose** (*Rosa spp.*).
+
+The platform separates educational/prototype telemetry from commercial claims while providing end-to-end environmental visibility, automated thermal ventilation, interactive 3D visualization, research-backed crop stress indicators, experimental ML ventilation forecasting, and Indian agronomic planning tools.
+
+## 2. Core Objectives
+- **Continuous Microclimate Monitoring**: Track temperature (°C), relative air humidity (%), ambient light intensity (lux), and soil moisture (%) across either a 2-second simulation engine (`backend/simulation_runner.py`) or live ESP8266 hardware telemetry (`hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino`).
+- **Fail-Safe Exhaust Fan Automation**: Preserve deterministic temperature hysteresis (`>= 32.0 °C` turns fan `ON`, `<= 28.0 °C` turns fan `OFF`, and `28.0–32.0 °C` retains the prior state) as the sole authoritative physical safety controller.
+- **Interactive 3D Digital Twin**: Render Blender-exported GLB greenhouse models (`public/models/flowerVaseclosed.glb` and `public/models/flowerVase.glb`) alongside a procedural 3D Rose greenhouse (`src/components/rose/ProceduralRosePlant.jsx`), synced in real time to fan blade rotation and a 5-stage 15-minute accelerated growth simulation (`backend/growth_simulator.py`).
+- **Scientifically Honest Plant & Fan Intelligence**:
+  - Replace unvalidated synthetic plant-stress Random Forests with a transparent literature-anchored research advisory (`ml/research_advisory.py`) for Tulsi and Rose.
+  - Provide an experimental 4-sensor Random Forest exhaust fan classifier (`RF-FAN-1.0.0` in `ml/fan_control/`) that strictly requires all four sensor modalities (`temperature`, `humidity`, `soil_moisture`, `light_intensity`).
+- **Farmer-Friendly Agricultural Decision Support**: Offer a 35-crop catalog across 6 categories, automatic month-based season detection, sensor-driven light exposure classification, live outdoor weather (`Open-Meteo` and `MET Norway`), live `Agmarknet` wholesale mandi pricing, TNAU/NHB crop economics benchmarks, and a domain-restricted AI Assistant (`backend/smartpoly_assistant.py`) without external paid LLM APIs.
+
+## 3. Prototype Scope vs. Production Architecture
+- **Physical Miniature Prototype**: `60 x 40 cm` greenhouse enclosure tray (built initially around `30 cm` base height and `50 cm` upper arched canopy), distinct from commercial 1-acre (`4,000 sq.m`) polyhouses referenced only as economic sample benchmarks.
+- **Frontend Deployment**: React 18 + Vite 6 + Three.js application hosted as a static build on **Cloudflare Pages** (`public/_headers` security headers).
+- **Backend Deployment**: Python **FastAPI** web service (`backend/api.py`) running on **Render** (`render.yaml`, single `uvicorn` worker) backed by **Supabase PostgreSQL** in production and local **SQLite (WAL mode)** during local development.
+- **Independent Local Dashboard**: A standalone **Streamlit** monitoring dashboard (`dashboard/app.py`) reading local SQLite every 2 seconds, kept decoupled from the production React/FastAPI stack.
+
+## 4. Implementation Status Summary
+- **Implemented**: FastAPI backend (`13` routes), dual SQLite/PostgreSQL adapter, 2-second environmental & 15-minute growth simulator, Tulsi Dual-GLB + Rose Procedural 3D Digital Twins, Plant Stress Monitor (`ml/research_advisory.py`), Experimental Fan ML (`RF-FAN-1.0.0`), AI Farming Intelligence (35 crops + custom builder + Agmarknet + Open-Meteo/MET Norway), Economics benchmarks, Grounded Multilingual Assistant, Streamlit dashboard, ESP8266 HTTPS firmware sketch, ESP32 USB serial receiver, and security/unit test suites.
+- **Experimental**: `RF-FAN-1.0.0` trained on `1,600` synthetic multi-parameter policy samples (`EXPERIMENTAL_SYNTHETIC_DATA`); simulated 2s sensor and 15-minute plant growth telemetry (`SIMULATION`); uncalibrated FC-28 resistive readings when used in demo mode.
+- **Planned or Incomplete**: Biological plant stress Random Forest training (intentionally disabled due to `0/11` multi-sensor rows in genuine literature data), empirical FC-28 gravimetric soil calibration curves (`ml/calibration.py`), real field data collection (`ml/data/tulsi_field_observations_template.csv`), ESP8266 `ArduinoOTA` updates, ESP8266 `LittleFS` flash buffering/sync, TLS root CA certificate pinning (`client.setInsecure()` currently in `.ino`), and multi-node calibration storage.
+
+================================================================================
+DOCUMENT 02: system_architecture.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY System Architecture
+
+## 1. High-Level Multi-Tier Design
+SMARTPOLY is structured as a decoupled full-stack IoT and Digital Twin architecture, rather than a monolithic server or Node.js/Express application. All production API services run on **Python FastAPI**, persistence uses a **dual SQLite / PostgreSQL adapter**, and the web client is a **React + Vite + Three.js** single-page application.
+
+```
+[Physical Edge Layer]
+  ESP8266 NodeMCU LOLIN V3 (SHT31 + BH1750 + FC-28 + Relay)
+      |-- HTTPS POST /api/fan-control/hardware (X-Device-Token)
+      v
+[Simulation / Local Ingestion]
+  simulation_runner.py (2s background loop, SINGLE Render worker)
+  esp32_receiver.py (local USB serial COM3 @ 115200 baud -> SQLite)
+      |
+      v
+[Application & Inference Tier: backend/api.py (FastAPI 0.141.1)]
+  |-- Security & Rate-Limit ASGI Middleware -> Outer CORSMiddleware
+  |-- Telemetry & Growth APIs (/api/sensors/*, /api/system/status, /api/plant/growth)
+  |-- Plant Stress Research Advisory (ml/research_advisory.py)
+  |-- Pure-Python RF Fan Inference (ml/fan_control/predict.py + random_forest_fan_trees.json)
+  |-- Weather Integration (Open-Meteo primary -> MET Norway fallback, 10-min cache)
+  |-- Agmarknet Mandi Integration (data.gov.in, 5-min cache)
+  |-- Grounded Multilingual AI Assistant (backend/smartpoly_assistant.py + smartpoly_kb.py)
+      |
+      v
+[Database Layer: backend/database.py]
+  |-- Production: Supabase PostgreSQL (ThreadedConnectionPool + Semaphore gate + SSL require)
+  |-- Development: Local SQLite smartpoly.db (WAL journal_mode, 10s busy_timeout)
+      ^
+      |-- Direct Read-Only Local Access: dashboard/app.py (Streamlit, 2s autorefresh)
+      |
+[Presentation Layer: Cloudflare Pages (React 18 + Vite 6 + Three.js)]
+  |-- useSensorTelemetry.js (2s polling, 5-min weather refresh + browser Open-Meteo fallback)
+  |-- 6 Primary Views: Digital Twin (Tulsi/Rose), Analytics, Stress & Fan AI, AI Farming, Economics, AI Assistant
+```
+
+## 2. Technology Stack & Architectural Rationale
+
+| Subsystem | Implemented Technology | Purpose & Selection Rationale |
+|---|---|---|
+| **Web Frontend** | React `18.3.1`, Vite `6.0.3`, CSS3 | Responsive modular UI with fast builds, ES module splitting (`three`, `r3f`), and static deployment on Cloudflare Pages. |
+| **3D Engine** | Three.js `0.169.0`, `@react-three/fiber`, `@react-three/drei` | Renders unmodified Blender GLB meshes (`GLTFLoader`) and procedural Three.js rose geometry with PBR lighting and OrbitControls. |
+| **Backend API** | FastAPI `0.141.1`, Starlette `1.10.0`, Uvicorn `0.46.0`, Pydantic `2.13.3` | Strict schema validation, async lifespan management for the background simulator, and minimal Render memory footprint. |
+| **Database** | SQLite 3 (WAL) & PostgreSQL (`psycopg2-binary 2.9.12`) | Zero-dependency local persistence paired with pooled TLS-enforced Supabase PostgreSQL in production (`render.yaml`). |
+| **ML Pipeline** | `scikit-learn 1.9.0`, `pandas`, `numpy`, `joblib` (offline) + JSON tree export (runtime) | Separates heavy training libraries (`requirements-ml.txt`) from slim production runtime (`requirements.txt`). |
+| **Hardware Edge** | ESP8266 NodeMCU LOLIN V3 (Arduino C++) + optional ESP32 USB serial (`pyserial 3.5`) | Low-cost I2C + ADC WiFi node with local fail-safe hysteresis independent of cloud availability. |
+| **Local Monitor** | Streamlit + `streamlit-autorefresh` (`dashboard/app.py`) | Separate tabular diagnostics tool untouched by public deployment changes. |
+
+## 3. Production Hosting Topology (`render.yaml` & `public/_headers`)
+- **Frontend Edge (`https://3d-smart-poly.pages.dev`)**: Served by Cloudflare Pages with `VITE_API_BASE_URL=https://smartpoly-api.onrender.com` baked at build time. HTTPS CSP, HSTS, `X-Frame-Options: DENY`, and `24h` GLB model caching are enforced via `public/_headers`.
+- **Backend Web Service (`https://smartpoly-api.onrender.com`)**: Started via `uvicorn backend.api:app --host 0.0.0.0 --port $PORT --workers 1`. Enforces single-worker execution so the managed simulator (`SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR=true`) and in-memory rate limits/caches do not duplicate across processes.
+- **Database Service (Supabase PostgreSQL)**: Connected via `DATABASE_URL` (Session Pooler URI), bounded by `SMARTPOLY_DB_POOL_MIN=1`, `SMARTPOLY_DB_POOL_MAX=5`, `SMARTPOLY_DB_POOL_TIMEOUT=5.0`, with automatic row pruning (`SMARTPOLY_MAX_SENSOR_ROWS=10000`, `SMARTPOLY_RETENTION_HOURS=168`).
+
+## 4. Middleware & Request Lifecycle (`backend/api.py`)
+1. `CORSMiddleware` is registered **after** `security_and_rate_limit_middleware` so it executes **outermost**, guaranteeing `Access-Control-Allow-Origin` headers on `200`, `4xx`, `429`, `503`, and `OPTIONS` preflight responses.
+2. HTTP requests pass IP extraction (`_extract_client_ip`, honoring `X-Forwarded-For` when `SMARTPOLY_TRUST_PROXY=true`), body size enforcement (`4096` bytes general, `12288` bytes for `/api/assistant/chat`), and per-IP sliding-window rate limiting (`240/min` read, `5/min` write, `30/min` chat).
+3. Responses attach strict security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`, API `Content-Security-Policy: default-src 'none'`, and HSTS in production).
+
+================================================================================
+DOCUMENT 03: sensor_technical_reference.md
+STATUS: implemented_with_planned_calibration
+================================================================================
+
+# SMARTPOLY Sensor Technical Reference
+
+## 1. Core Environmental Sensors
+SMARTPOLY monitors exactly four environmental inputs across its firmware, ML pipeline, stress advisory, database schema, and 3D Digital Twin:
+
+| Parameter | Sensor Hardware | Interface / Pin | Unit | Valid Firmware & ML Range | Database Field |
+|---|---|---|---|---|---|
+| **Temperature** | **SHT31** Digital Temp/RH Sensor | I2C (`0x44`, `SDA=D2/GPIO4`, `SCL=D1/GPIO5`) | °C | `-20.0` to `85.0 °C` (field schema: `-10.0` to `60.0 °C`) | `temperature` |
+| **Relative Humidity** | **SHT31** Digital Temp/RH Sensor | I2C (`0x44`, `SDA=D2/GPIO4`, `SCL=D1/GPIO5`) | `%` | `0.0` to `100.0 %` | `humidity` |
+| **Soil Moisture** | **FC-28** Resistive Soil Moisture Probe | Analog (`A0`, 10-bit ADC `0–1023`) | `%` (uncalibrated) / `% SWC/FC` (calibrated) | `0.0` to `100.0 %` (`0–1023` ADC) | `soil_moisture` |
+| **Light Intensity** | **BH1750** Ambient Light Sensor | I2C (`0x23`, `CONTINUOUS_HIGH_RES_MODE`) | `lux` | `0` to `200,000 lux` | `light` (DB) / `light_intensity` (API) |
+
+> **Important Note on BH1750 vs. LDR**: Documentation strings in `backend/smartpoly_kb.py` mention `BH1750 / LDR` conceptually for general awareness, while the actual hardware firmware (`esp8266_smartpoly_fan.ino`), ML pipeline (`ml/fan_control/feature_config.py`), and frontend stress/advisor components standardize specifically on the **BH1750** digital I2C lux sensor at address `0x23`.
+
+## 2. Measurement Ranges & Simulator Bounds (`backend/sensor_simulator.py`)
+When physical hardware is offline and simulation mode is active, `generate_sensor_data()` produces uniform random readings every `2.0` seconds:
+- **Node ID**: `"ZONE_01"`
+- **Temperature**: `25.00` to `38.00 °C` (rounded to 2 decimals)
+- **Humidity**: `45.00` to `85.00 %` (rounded to 2 decimals)
+- **Light Intensity**: `500` to `3000 lux` (integer)
+- **Soil Moisture**: `20.00` to `80.00 %` (rounded to 2 decimals)
+
+## 3. Sensor Calibration & Provenance Distinctions
+
+### 3.1 FC-28 Soil Moisture Calibration (`esp8266_smartpoly_fan.ino` & `ml/calibration.py`)
+- **Firmware Linear Mapping (`readFc28SoilPercent`)**:
+  - Uses dry-air baseline `FC28_DRY_ADC = 920` and immersed-water baseline `FC28_WET_ADC = 340`:
+    ```cpp
+    float pct = 100.0f * (float)(FC28_DRY_ADC - rawAdcOut) / (float)(FC28_DRY_ADC - FC28_WET_ADC);
+    ```
+  - Clamped to `[0.0, 100.0]`. Returns `NAN` if `rawAdcOut < 0 || rawAdcOut > 1023`.
+- **Scientific Distinction (`ml/calibration.py`)**:
+  - Uncalibrated FC-28 resistive percentages measure electrical resistance between dry air and water, **not** true gravimetric Soil Water Capacity (`% SWC / Field Capacity`) used in agronomic drought studies such as Toth et al. (2026).
+  - `FC28CalibrationProfile` and `fc28_adc_to_swc_pct()` implement piecewise-linear conversion from empirical `(fc28_adc, gravimetric_swc_pct)` points requiring at least **3 distinct ADC calibration points** (`0–1023` ADC, `0–120% SWC`) collected on oven-dry (`105 °C`) vs. 24-hour drained Field Capacity potting mix from the `60 x 40 cm` SMARTPOLY tray.
+  - Because physical potting-mix calibration measurements have **not yet been logged**, `is_calibrated` defaults to `False` and hardware water-stress assessment remains `UNAVAILABLE` unless calibrated or running in simulated demo mode.
+
+### 3.2 Light Unit Integrity: Lux vs. PPFD (`ml/preprocess.py`, `ml/research_advisory.py`)
+- Physical SMARTPOLY hardware measures photometric illuminance in **lux** via BH1750.
+- Published Tulsi research studies (Walters & Currey 2019; Chutimanukul et al. 2022) report photosynthetically active photon flux density (**PPFD** in `µmol/m²/s`).
+- SMARTPOLY enforces strict unit separation: `light_intensity_lux` and `light_ppfd_umol_m2_s` are stored in separate dataset columns and never converted without an empirical spectrum-specific conversion factor.
+
+## 4. Missing & Invalid Sensor Handling
+- **Firmware**: `validateFourSensors(t, h, s, l)` rejects `NaN` or out-of-range values across all four sensors, prints `[SENSOR_FAULT]`, and forces the exhaust fan relay **OFF** (`applyRelayOutput(false, "invalid_or_missing_sensors")`).
+- **Database (`backend/database.py`)**: `validate_sensor_payload(..., strict_fields=True)` enforces numeric finiteness, rejects booleans, checks `NODE_ID_PATTERN` (`^[A-Za-z0-9_-]{1,32}$`), rejects unexpected JSON keys (`SENSOR_ALLOWED_KEYS`), and rejects out-of-bounds values (`temperature` `[-20, 85]`, `humidity` `[0, 100]`, `light` `[0, 200000]`, `soil_moisture` `[0, 100]`).
+- **ML & Stress Modules**: Missing or invalid inputs are never imputed as `0`; prediction is withheld as `unavailable` / `UNAVAILABLE`.
+
+================================================================================
+DOCUMENT 04: esp8266_firmware_documentation.md
+STATUS: implemented_with_planned_ota_littlefs
+================================================================================
+
+# ESP8266 NodeMCU Firmware Documentation
+
+## 1. Firmware Overview (`hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino`)
+The embedded firmware targets the **ESP8266 NodeMCU (LOLIN V3)** board. It continuously samples four environmental parameters every 2 seconds, posts telemetry over HTTPS to the SMARTPOLY FastAPI backend, evaluates multi-parameter ML fan recommendations, and enforces local deterministic safety control over an active-low relay connected to the greenhouse exhaust fan.
+
+## 2. Pin Mapping & Hardware Interfaces
+
+| Component | ESP8266 Pin | GPIO / Bus | Configuration Details |
+|---|---|---|---|
+| **SHT31 (Temp & RH)** | `D2` (SDA), `D1` (SCL) | I2C (`Wire.begin(D2, D1)`) | Address `0x44` |
+| **BH1750 (Light Lux)** | `D2` (SDA), `D1` (SCL) | I2C (`Wire.begin(D2, D1)`) | Address `0x23`, `BH1750::CONTINUOUS_HIGH_RES_MODE` |
+| **FC-28 (Soil Moisture)** | `A0` | 10-bit Analog ADC (`0–1023`) | Dry endpoint `920`, Wet endpoint `340` |
+| **Exhaust Fan Relay** | `D5` | Digital Output (`GPIO14`) | `RELAY_ACTIVE_LOW = true` (`LOW` = Fan ON, `HIGH` = Fan OFF) |
+| **Debug Console** | UART0 (`USB`) | Serial (`115200` baud) | Telemetry, WiFi, and safety logs |
+
+## 3. Required Arduino Libraries
+Listed in header comments of `esp8266_smartpoly_fan.ino`:
+- `ESP8266WiFi` and `ESP8266HTTPClient` (`WiFiClientSecure`) — ESP8266 Arduino Core
+- `Wire` — built-in I2C library
+- `Adafruit_SHT31` (+ `Adafruit BusIO`)
+- `BH1750` (`claws/BH1750`)
+- `ArduinoJson` (`>= v6.21`, uses `StaticJsonDocument<256>` and `StaticJsonDocument<768>`)
+
+## 4. Firmware Configuration Constants
+All deployment secrets use placeholder strings in source control:
+- `WIFI_SSID`, `WIFI_PASS` (never hardcoded in repository)
+- `API_URL = "https://your-smartpoly-api.onrender.com/api/fan-control/hardware"`
+- `DEVICE_TOKEN` (sent as HTTP header `X-Device-Token`)
+- `NODE_ID = "ESP8266_01"`
+- `SAMPLE_INTERVAL_MS = 2000UL`
+- `MIN_RELAY_HOLD_MS = 15000UL`
+- `SAFETY_FAN_ON_TEMP_C = 32.0f`
+- `SAFETY_FAN_OFF_TEMP_C = 28.0f`
+
+## 5. Key Firmware Functions
+
+| Function | Role |
+|---|---|
+| `setup()` | Initializes Serial (`115200`), configures `RELAY_PIN` to safe OFF state, starts I2C (`SHT31` `0x44`, `BH1750` `0x23`), connects to WiFi (up to `30` attempts x `500 ms` = `15 s` before falling back to offline mode). |
+| `readFc28SoilPercent(int& rawAdcOut)` | Reads `analogRead(A0)`, validates `0..1023`, linearly interpolates between `FC28_DRY_ADC` (`920`) and `FC28_WET_ADC` (`340`), clamps to `0..100%`. |
+| `validateFourSensors(t, h, s, l)` | Rejects `NaN` or out-of-range inputs (`T` in `[-20, 85]`, `H` in `[0, 100]`, `S` in `[0, 100]`, `L` in `[0, 200000]`). |
+| `readConfirmedRelayState()` | Reads GPIO level on `RELAY_PIN` directly (accounting for `RELAY_ACTIVE_LOW`) to report actual hardware latch state. |
+| `evaluateDeterministicSafety(tempC, prevFanOn, mlSuggestedOn)` | Always forces `true` (ON) when `tempC >= 32.0`, `false` (OFF) when `tempC <= 28.0`, and uses `mlSuggestedOn || prevFanOn` inside the `28–32 °C` deadband. |
+| `applyRelayOutput(turnOn, reason)` | Prevents relay chatter by enforcing `MIN_RELAY_HOLD_MS` (`15,000 ms`) before turning OFF; emergency high-temperature safety ON switches immediately. |
+| `loop()` | Re-probes uninitialized I2C sensors, acquires all 4 readings every `2000 ms`, enforces safe relay OFF on sensor fault, sends HTTPS `POST` when WiFi is connected, parses `resp["prediction"]`, applies safety guard, updates relay, and logs telemetry to Serial. |
+
+## 6. Implemented vs. Missing / Planned Firmware Capabilities
+- **Implemented**: I2C recovery re-init on loop if `sht31Ready` or `bh1750Ready` is false; HTTPS POST with `X-Device-Token`; strict 4-sensor fault cutoff; deterministic hysteresis offline fallback; 15-second anti-chatter dwell protection; GPIO hardware latch confirmation (`actual_fan_status`).
+- **Missing / Planned (Not Yet in `.ino`)**:
+  - **ArduinoOTA**: Not implemented in `esp8266_smartpoly_fan.ino`; firmware updates currently require USB flashing.
+  - **LittleFS Offline Buffering**: Not implemented in `esp8266_smartpoly_fan.ino`; during WiFi outages, telemetry is not queued to flash for post-outage backfill.
+  - **TLS Root CA Pinning**: Line 163 currently calls `client.setInsecure()` with a comment advising replacement with a root CA fingerprint/certificate before unattended production deployment.
+  - **Non-blocking WiFi Reconnect**: `setup()` runs a bounded 15-second WiFi connection attempt; `loop()` checks `WiFi.status() == WL_CONNECTED` and drops into `wifi_offline_safety_fallback` if disconnected without re-triggering `WiFi.begin()`.
+
+================================================================================
+DOCUMENT 05: iot_communication.md
+STATUS: implemented
+================================================================================
+
+# IoT Communication Protocols & Telemetry Flow
+
+## 1. Supported Hardware Ingestion Channels
+SMARTPOLY implements two distinct physical communication paths plus an internal 2-second simulation loop:
+
+1. **WiFi HTTPS REST Telemetry (`esp8266_smartpoly_fan.ino` -> FastAPI Cloud/Local API)** — Primary production-ready IoT link.
+2. **USB Serial Line Telemetry (`backend/esp32_receiver.py`)** — Local wired serial bridge over `COM3` at `115200` baud (intended for local bench/ESP32 testing, writing to local SQLite/configured DB).
+
+## 2. WiFi HTTPS Hardware Protocol (`POST /api/fan-control/hardware`)
+- **Transport**: HTTPS (`WiFiClientSecure` + `ESP8266HTTPClient`) every `2000 ms`.
+- **Authentication**: Request header `X-Device-Token: <SMARTPOLY_DEVICE_TOKEN>`, verified via constant-time `hmac.compare_digest` in `require_device_access()` (`backend/api.py`). Five minutes IP lockout applies after `10` failed auth attempts (`AUTH_FAIL_LIMIT_PER_5MIN = 10`, `AUTH_LOCKOUT_SECONDS = 300`).
+- **Rate Limiting & Payload Limit**:
+  - Client IP sliding-window write rate limit: `SMARTPOLY_WRITE_RATE_LIMIT` (default `5` writes/min, configurable in production env vars when using 2s ESP8266 polling!). Note: at `2000 ms` polling (`30` requests/min), `SMARTPOLY_WRITE_RATE_LIMIT` must be raised above `30` on Render when physical ESP8266 hardware is connected so valid 2-second POSTs do not receive HTTP `429`.
+  - Maximum body size: `MAX_REQUEST_BODY_BYTES = 4096` bytes.
+
+### 2.1 Request JSON Schema (`HardwareTelemetryRequest`, `extra="forbid"`)
+```json
+{
+  "node_id": "ESP8266_01",
+  "temperature": 30.45,
+  "humidity": 76.20,
+  "soil_moisture": 52.10,
+  "light_intensity": 14800.0,
+  "actual_fan_status": "OFF"
+}
+```
+Validation rules:
+- `node_id`: matches `^[A-Za-z0-9_-]{1,32}$`
+- `temperature`: finite float in `[-20.0, 85.0]`
+- `humidity`: finite float in `[0.0, 100.0]`
+- `soil_moisture`: finite float in `[0.0, 100.0]`
+- `light_intensity`: finite float in `[0.0, 200000.0]`
+- `actual_fan_status`: `"ON"` or `"OFF"`
+
+### 2.2 Response JSON Format
+FastAPI stores the reading (`insert_sensor_data`), switches system metadata mode to `"HARDWARE"` (`esp8266_http (<node_id>)`), runs `RF-FAN-1.0.0`, logs to `fan_prediction_history`, and responds with HTTP `200`:
+- `prediction`: `"ON"` or `"OFF"` (ML suggestion)
+- `confidence`: float `[0.0, 1.0]`
+- `recommended_relay_status`: `"ON"` if `temperature >= 32.0`, `"OFF"` if `temperature <= 28.0`, else `prediction`
+- `min_switch_hold_ms`: `15000`
+- `relay_confirmed`, `pending_command`, `safety_override_status`, `safety_rule_state`, `sensor_availability`, `model_version` (`"RF-FAN-1.0.0"`), `dataset_type` (`"EXPERIMENTAL_SYNTHETIC_DATA"`).
+
+## 3. USB Serial Ingestion (`backend/esp32_receiver.py`)
+- Reads newline-terminated UTF-8 JSON objects via `pyserial` (`SMARTPOLY_SERIAL_PORT` default `"COM3"`, `SMARTPOLY_BAUD_RATE` default `115200`).
+- **Safety Guards**:
+  - Caps line read at `MAX_SERIAL_LINE_BYTES = 1024` bytes; oversized frames are dropped.
+  - Rejects non-dict JSON, validates fields strictly via `insert_sensor_data(data, strict_fields=True)` (`node_id`, `temperature`, `humidity`, `light`, `soil_moisture`, `fan_status`).
+  - Sets `system_status.mode = "HARDWARE"` and stops `SimulationEngine.step()` from overwriting real hardware data with simulated values.
+
+## 4. Frontend Telemetry Polling (`src/hooks/useSensorTelemetry.js`)
+- Polls `7` backend JSON endpoints in parallel every `2000 ms` (`POLL_INTERVAL_MS = 2000`, `REQUEST_TIMEOUT_MS = 8000`, `cache: 'no-store'`):
+  1. `/api/sensors/latest`
+  2. `/api/system/status`
+  3. `/api/plant/growth`
+  4. `/api/sensors/history?limit=40`
+  5. `/api/advisory/tulsi`
+  6. `/api/advisory/rose`
+  7. `/api/fan-control/latest`
+- Outdoor weather refreshes separately every `5` minutes (`WEATHER_REFRESH_MS = 300000`, backend timeout `15000 ms`, direct Open-Meteo fallback timeout `10000 ms`).
+
+================================================================================
+DOCUMENT 06: offline_storage_and_sync.md
+STATUS: partial_no_littlefs_queue
+================================================================================
+
+# Offline Storage, Caching & Synchronization
+
+## 1. Current Reality Check: Edge vs. Server Persistence
+SMARTPOLY separates **edge microcontroller behavior** from **backend database persistence** and **frontend/API caching**:
+
+| Layer | Persistence / Caching Mechanism | Implementation Status |
+|---|---|---|
+| **ESP8266 Flash (LittleFS)** | Buffered telemetry queue for offline WiFi outages | **NOT IMPLEMENTED** (Planned future work) |
+| **ESP8266 Local Safety Fallback** | Deterministic local relay control (`wifi_offline_safety_fallback`, `backend_unavailable_safety_fallback`) | **IMPLEMENTED** (`esp8266_smartpoly_fan.ino`) |
+| **Local Development Database** | SQLite 3 with WAL mode (`smartpoly.db`) | **IMPLEMENTED** (`backend/database.py`) |
+| **Production Database** | Supabase PostgreSQL with connection pooling & retention pruning | **IMPLEMENTED** (`backend/database.py`) |
+| **SQLite -> PostgreSQL Sync** | Standalone migration CLI (`backend/migrate_sqlite_to_postgres.py`) + online SQLite backup (`backend/backup_db.py`) | **IMPLEMENTED** |
+| **API Weather & Mandi Caches** | In-memory TTL + stale grace dicts (`_WEATHER_CACHE`, `_MARKET_PRICE_CACHE`) | **IMPLEMENTED** (`backend/api.py`) |
+| **Browser Deduplication** | 5s coordinate dedupe + in-flight Promise reuse (`weatherInFlightRef`, `weatherRecentRef`) | **IMPLEMENTED** (`useSensorTelemetry.js`) |
+
+## 2. How ESP8266 Handles Offline & Backend Outages Today
+When WiFi is offline (`WiFi.status() != WL_CONNECTED`) or `http.POST(body)` returns non-200 or invalid JSON:
+1. The microcontroller **does not lose safety control**: `evaluateDeterministicSafety(temperature, confirmedFanOn, confirmedFanOn)` keeps `>= 32.0 °C -> ON`, `<= 28.0 °C -> OFF`, and holds `confirmedFanOn` inside `28–32 °C`.
+2. Sensor validation still runs first: if any of the 4 sensors (`SHT31`, `BH1750`, `FC-28`) fails, `applyRelayOutput(false, "invalid_or_missing_sensors")` shuts the relay off safely.
+3. Readings during an outage are printed over UART Serial (`115200` baud) and **are not saved to LittleFS or EEPROM**, so historical gaps during WiFi downtime are not backfilled upon reconnection.
+
+## 3. Server-Side Offline-Tolerant Caches (`backend/api.py`)
+- **Weather Cache (`_WEATHER_CACHE`)**:
+  - Keyed by `(resolved_lat, resolved_lon)`.
+  - Fresh TTL: `_WEATHER_CACHE_TTL_SEC = 600.0` seconds (10 minutes).
+  - Stale Fallback Grace: `_WEATHER_STALE_MAX_SEC = 3600.0` seconds (1 hour) if both Open-Meteo and MET Norway fail temporarily.
+  - Client Browser Fallback: If backend still returns `status: "UNAVAILABLE"`, `resolveRegionWeatherWithFallback()` queries Open-Meteo directly from the visitor browser.
+- **Mandi Price Cache (`_MARKET_PRICE_CACHE`)**:
+  - Keyed by `(commodity, state)`, cached for `_MARKET_CACHE_TTL_SEC = 300.0` seconds (5 minutes).
+
+## 4. Database Retention, Backup & Migration Tools
+- **Retention Policy (`prune_sensor_history()` in `backend/database.py`)**:
+  - Executes every `RETENTION_CHECK_INTERVAL_TICKS = 300` simulation ticks (`~10` minutes).
+  - Limits history by age (`SMARTPOLY_RETENTION_HOURS = 168` hours / 7 days) and max rows (`SMARTPOLY_MAX_SENSOR_ROWS = 10000` rows).
+- **Safe Online SQLite Backup (`backend/backup_db.py`)**:
+  - Uses SQLite's `sqlite3.Connection.backup()` API so snapshots are transactionally consistent even while `receiver.py` or FastAPI writes in WAL mode.
+- **SQLite-to-PostgreSQL Migration (`backend/migrate_sqlite_to_postgres.py`)**:
+  - Copies `sensor_readings`, `system_status`, and `plant_growth` safely into Supabase PostgreSQL without modifying or deleting `smartpoly.db`.
+  - Includes `--dry-run` mode that reports SQLite counts and executes a read-only `SELECT 1` connectivity verification against PostgreSQL without writing any rows.
+
+## 5. Recommended Future LittleFS Buffering Design (Planned, Not Yet Implemented)
+To prevent telemetry loss during WiFi outages, future firmware revisions should add `LittleFS.begin()`, append compact NDJSON records capped at a fixed circular ring size (e.g., `<= 200 KB`), include an explicit UTC/epoch or relative offset timestamp, and drain queued records chronologically upon `WiFi.status() == WL_CONNECTED` restoration while increasing backend `SMARTPOLY_WRITE_RATE_LIMIT` or adding a batch endpoint.
+
+================================================================================
+DOCUMENT 07: random_forest_fan_model.md
+STATUS: experimental
+================================================================================
+
+# Random Forest Predictive Fan Control Model (`RF-FAN-1.0.0`)
+
+## 1. Purpose & Scientific Scope
+The **Multi-Parameter Predictive Fan Control Model (`RF-FAN-1.0.0`)** in `ml/fan_control/` is an experimental `scikit-learn` `RandomForestClassifier` trained to predict exhaust fan ventilation (`ON` or `OFF`) using **all four mandatory greenhouse sensors together**.
+
+- **Strict Rule**: Temperature alone must **never** determine the ML prediction. Between `24.5 °C` and `32.0 °C`, transitions explicitly depend on humidity, soil moisture, and BH1750 light intensity.
+- **Dataset Classification**: Explicitly tagged `EXPERIMENTAL_SYNTHETIC_DATA` (`POLICY_BASIS = "MULTI_PARAMETER_GREENHOUSE_POLICY"`). It must not be claimed as biologically or physically field-validated accuracy until tested against real hardware observations.
+- **Safety Boundary**: Deterministic temperature hysteresis (`>= 32.0 °C -> ON`, `<= 28.0 °C -> OFF`, hold previous inside `28–32 °C`) remains the authoritative physical safeguard overriding any ML suggestion.
+
+## 2. Mandatory Input Features & Engineering (`ml/fan_control/feature_config.py`)
+
+### 2.1 Four Mandatory Core Sensors (`CORE_FEATURES`)
+1. `temperature` — **SHT31** (`°C`, valid bounds `[-20.0, 85.0]`)
+2. `humidity` — **SHT31** (`%`, valid bounds `[0.0, 100.0]`)
+3. `soil_moisture` — **FC-28** (`%`, valid bounds `[0.0, 100.0]`)
+4. `light_intensity` — **BH1750** (`lux`, valid bounds `[0.0, 200000.0]`)
+
+`validate_four_sensors()` withholds prediction (`SensorValidationError`, `status = "unavailable"`) if any of the 4 inputs is `None`, empty, boolean, `NaN`, infinite, or out-of-bounds. Missing sensors are never replaced with `0`.
+
+### 2.2 Three Deterministic Derived Features (`MODEL_FEATURES`, 7 Total)
+`engineer_feature_row()` appends:
+- `vpd_kpa`: Vapor Pressure Deficit computed via Tetens saturation vapor pressure:
+  `svp = 0.61078 * exp((17.27 * T) / (T + 237.3))`, `vpd_kpa = max(0, svp * (1 - RH / 100))`
+- `temp_humidity_stress`: `round(temperature * (humidity / 100.0), 4)`
+- `solar_drying_demand`: `round((light_intensity / 1000.0) * max(0.0, 1.0 - soil_moisture / 100.0), 4)`
+
+## 3. Synthetic Training Dataset (`ml/fan_control/generate_dataset.py`)
+- Output file: `ml/fan_control/dataset/synthetic_fan_dataset.csv` (**`1,600` rows**, `RANDOM_SEED = 42`).
+- Generated across 7 environmental regimes: `cool_night` (`180`), `mild_balanced` (`260`), `warm_humid_trap` (`260`), `bright_polythene_noon` (`260`), `dry_soil_solar` (`240`), `monsoon_waterlogged` (`200`), and `broad_uniform_probe` (`200`).
+- Target label generated by `multi_parameter_fan_policy()`:
+  1. `temperature >= 32.0` -> `ON` (`thermal_safety_threshold`)
+  2. `temperature >= 28.5 and humidity >= 74.0` -> `ON` (`warm_humid_stagnation`)
+  3. `temperature >= 28.0 and light_intensity >= 16000.0` -> `ON` (`polythene_solar_heat_load`)
+  4. `temperature >= 26.5 and soil_moisture <= 36.0 and light_intensity >= 9500.0` -> `ON` (`dry_soil_irradiance_load`)
+  5. `temperature >= 24.5 and humidity >= 84.0 and soil_moisture >= 72.0` -> `ON` (`waterlogged_high_humidity_relief`)
+  6. Otherwise -> `OFF` (`balanced_enclosure_conditions`)
+
+## 4. Training Pipeline & Model Hyperparameters (`ml/fan_control/train_model.py`)
+- Stratified 80/20 split (`1,280` train / `320` held-out test, `RANDOM_SEED = 42`).
+- `Pipeline`:
+  1. `StandardScaler()` fit strictly on `X_train`
+  2. `RandomForestClassifier(n_estimators=200, max_depth=12, min_samples_leaf=3, class_weight="balanced_subsample", random_state=42, n_jobs=-1)`
+- Artifacts saved:
+  - `ml/fan_control/models/random_forest_fan_model.joblib`
+  - `ml/fan_control/models/random_forest_fan_trees.json` (portable tree thresholds + `scaler_mean` + `scaler_scale` for dependency-free pure-Python inference in FastAPI on Render!)
+  - `ml/fan_control/models/training_metadata.json`
+
+## 5. Evaluation Metrics & Feature Importances (`evaluation_report.md`, `feature_importance_report.md`)
+- **5-Fold Stratified CV Accuracy (Train)**: `0.9766 ± 0.0089`
+- **Held-Out Test Accuracy (320 rows)**: **`0.9812`**
+- **Precision (`ON`)**: `0.9864` | **Recall (`ON`)**: `0.9732` | **F1-Score (`ON` / Macro)**: `0.9797` / `0.9811`
+- **Confusion Matrix**: `OFF`: `169` TN, `2` FP | `ON`: `4` FN, `145` TP
+- **Temperature-Only Ablation (`DecisionTreeClassifier(max_depth=4)`)**: `0.8281` (**`+0.1531`** improvement proves multi-parameter policy learning).
+- **Gini Feature Importances**:
+  - `temperature`: `0.391073`
+  - `temp_humidity_stress`: `0.151988`
+  - `solar_drying_demand`: `0.113569`
+  - `light_intensity`: `0.098318`
+  - `humidity`: `0.082131`
+  - `soil_moisture`: `0.082030`
+  - `vpd_kpa`: `0.080890`
+
+## 6. Inference & Snapshot Logging (`ml/fan_control/predict.py`, `backend/api.py`)
+- `predict_fan_status()` prefers `joblib` pipeline if `scikit-learn` is installed, else traverses `random_forest_fan_trees.json` identically in pure Python.
+- `GET /api/fan-control/latest` evaluates latest DB telemetry without writing duplicate history; `POST /api/fan-control/predict` and `POST /api/fan-control/hardware` persist prediction snapshots (`insert_fan_prediction_record()`) tracking `predicted_fan_status` vs. `actual_fan_status`, `model_version`, `dataset_type`, and `prediction_confidence`.
+
+================================================================================
+DOCUMENT 08: plant_stress_prediction.md
+STATUS: implemented_research_advisory
+================================================================================
+
+# Plant Stress Prediction & Research Advisory (`ml/research_advisory.py` & `PlantStressMonitor.jsx`)
+
+## 1. Architecture & Scientific Stance
+SMARTPOLY's **Plant Stress Monitor** evaluates real-time environmental stress across **four stress dimensions** for both **Tulsi** (*Ocimum tenuiflorum*) and **Rose** (*Rosa spp.*) using a transparent, pure-Python published-research reference engine (`evaluate_crop_research_advisory()` in `ml/research_advisory.py`).
+
+- **No Synthetic Random Forest Stress Models**: Earlier synthetic-trained `.pkl` Random Forest stress artifacts were explicitly audited and removed (`ml/evaluation_report.md`, `ml/train.py`). The API sets `"advisory_type": "RESEARCH_REFERENCE_ONLY_NO_SYNTHETIC_ML"` and `"biological_validation_status": "NOT_BIOLOGICALLY_VALIDATED"`.
+- **Simulation Tagging**: When active telemetry originates from the 2-second simulator (`mode != "HARDWARE"`), every stress indicator and API status carries `"PRELIMINARY / SIMULATION"` (`is_simulated_telemetry: true`).
+- **Four Stress Dimensions**:
+  1. **Heat Stress** — Temperature (`SHT31` °C)
+  2. **Water Stress** — Soil Moisture (`FC-28` %)
+  3. **Light Stress** — Light Intensity (`BH1750` lux)
+  4. **Overall Plant Stress** — Composite stress indicator across Temperature, Soil Moisture, and Light (`0–100`)
+
+## 2. Classification Thresholds & Scoring Formulas
+
+### 2.1 Heat Stress (`_evaluate_thermal_zone`)
+- **Tulsi (*Ocimum tenuiflorum*)** (referenced to Walters & Currey 2019, `doi:10.21273/HORTSCI12976-18`):
+  - `< 15.0 °C`: `High` (score `67–100`, Cold stress zone)
+  - `15.0 – < 20.0 °C`: `Moderate` (score `34–66`, Suboptimal cool zone)
+  - `20.0 – 30.5 °C`: `Normal` / UI `LOW` (score `4–30`, Optimal warm zone centered at `26.5 °C`)
+  - `> 30.5 – < 35.0 °C`: `Moderate` (score `34–66`, Elevated warmth zone)
+  - `>= 35.0 °C`: `High` (score `67–100`, High heat stress zone)
+- **Rose (*Rosa spp.*)**:
+  - `< 10.0 °C`: `High` (`67–100`, Cold stress zone)
+  - `10.0 – < 15.0 °C`: `Moderate` (`34–66`, Cool suboptimal zone)
+  - `15.0 – 25.0 °C`: `Normal` / UI `LOW` (`5–28`, Cool-climate Rose optimum centered at `20.0 °C`)
+  - `> 25.0 – < 35.0 °C`: `Moderate` (`34–66`, Warm zone above `25 °C` optimum)
+  - `>= 35.0 °C`: `High` (`67–100`, High plains heat stress zone)
+
+### 2.2 Water Stress (`_evaluate_water_zone` & `ml/calibration.py`)
+- **Calibration Validation Gate**:
+  - In `HARDWARE` mode, uncalibrated FC-28 readings fail calibration gating (`assess_soil_moisture_input()`) and return `UNAVAILABLE` unless paired with a verified `FC28CalibrationProfile` (`is_calibrated = True`, `>= 3` gravimetric calibration points).
+  - In `SIMULATION` mode (`allow_simulated_inputs=True`), simulated `soil_moisture` values evaluate dynamically across:
+    - `<= 32.0%`: `High` (`67–100`, Severe dry soil range)
+    - `> 32.0% – <= 50.0%`: `Moderate` (`34–66`, Moderate drying range)
+    - `> 50.0% – < 76.0%`: `Normal` / UI `LOW` (`5–30`, Balanced moisture centered at `63.0%`)
+    - `76.0% – < 85.0%`: `Moderate` (`34–66`, High moisture range)
+    - `>= 85.0%`: `High` (`67–100`, Excess moisture / waterlogging range)
+
+### 2.3 Light Stress (`_evaluate_light_zone`)
+- Requires valid BH1750 reading (`bh1750_attached` not `False` and numeric `light_intensity_lux`).
+- When `mode != "HARDWARE"` (`is_simulated=True`) and `allow_simulated_inputs=True`, evaluates lux dynamically:
+  - `< 800.0 lux`: `High` (`67–100`, Very low light intensity)
+  - `800.0 – < 2800.0 lux`: `Moderate` (`34–66`, Moderate shade / low light)
+  - `>= 2800.0 lux`: `Normal` / UI `LOW` (`4–28`, Adequate light exposure)
+- In `HARDWARE` mode (`not is_simulated`), light stress currently returns `UNAVAILABLE` (`"Light stress thresholds require physical SMARTPOLY lux validation"`) until greenhouse lux thresholds are calibrated against physical plant trials.
+
+### 2.4 Composite Overall Plant Stress Score (`0–100`) & Missing Input Rule
+- **Strict Non-Imputation**: If **any** of the 3 evaluated dimensions (`temperature_c`, `soil_moisture`, `light_intensity_lux`) returns `UNAVAILABLE`, `overall_plant_stress` becomes `UNAVAILABLE` and `stress_score` becomes `None` (no zero-substitution).
+- **Composite Formula**:
+  - Risk ranking: `Normal (0) < Moderate (1) < High (2)`. Overall class is `High` if any dimension is `High`, `Moderate` if any dimension is `Moderate`, else `Normal`.
+  - Numeric score (`0–100`): `round(0.45 * mean(heat, water, light scores) + 0.55 * max(heat, water, light scores))`, clamped strictly within `[0, 33]` (`Normal`/`LOW`), `[34, 66]` (`Moderate`), or `[67, 100]` (`High`).
+
+## 3. UI Label Mapping (`src/components/PlantStressMonitor.jsx`)
+- Maps backend risk levels cleanly: `"Normal"` -> **`LOW`** (green `#237A45`), `"Moderate"` -> **`MODERATE`** (amber `#E6A23C`), `"High"` -> **`HIGH`** (red `#D64545`), missing -> **`UNAVAILABLE`** (grey `#B8BEB4`).
+- Also supports local fallback calculation (`computeLocalCompositeScore`) solely from valid telemetry if `/api/advisory/*` fails temporarily, while preserving `UNAVAILABLE` whenever temperature, soil moisture, or BH1750 light lux is missing or `NaN`.
+
+================================================================================
+DOCUMENT 09: historical_data_and_training.md
+STATUS: ml_training_disabled_research_audit
+================================================================================
+
+# Historical Data Audit & ML Training Pipeline
+
+## 1. Research Dataset Audit (`ml/data/tulsi_environmental_dataset.csv`)
+SMARTPOLY underwent a strict scientific and ML audit (`ml/preprocess.py`, `ml/train.py`, `ml/evaluation_report.md`):
+- **Excluded Records**: `760` prior synthetic biological stress records and `3` illustrative TNAU scenarios were excluded from training because synthetic biological labels and uncalibrated unit conflations caused artificial accuracy inflation and data leakage.
+- **Retained Genuine Records (`n = 11`)**: Only `11` rows with `record_source == "published_literature_anchor"` remain:
+  1. **Walters & Currey (2019)** (*HortScience* 54(11):1915–1920, `doi:10.21273/HORTSCI12976-18`): `5` chamber temperature treatments (`11, 17, 23, 29, 35 °C`) with `PPFD = 268–366 µmol/m²/s` (`humidity_pct`, `soil_moisture_pct`, `light_intensity_lux` = missing/`NaN`).
+  2. **Chutimanukul et al. (2022)** (*Frontiers in Plant Science*, `doi:10.3389/fpls.2022.1008917`): `3` PFAL hydroponic operating regime records (`25.0, 27.5, 30.0 °C`; `70.0, 72.5, 75.0% RH`; `PPFD = 200 µmol/m²/s`; hydroponic so soil = N/A).
+  3. **Toth et al. (2026)** (*Horticulturae* 12(4):470, `doi:10.3390/horticulturae12040470`): `3` gravimetric pot Soil Water Capacity treatments (`70%, 50%, 30%` `gravimetric_swc_pct` labeled `Normal`, `Moderate`, `High` water stress; temp, RH, FC-28, lux = missing/`NaN`).
+
+### 1.1 Feature & Label Completeness (`assess_training_feasibility()` in `ml/preprocess.py`)
+| Column / Modality | Non-Null Count (`n = 11`) |
+|---|---|
+| `temperature_c` | `8 / 11` |
+| `humidity_pct` | `3 / 11` |
+| `soil_moisture_pct` (FC-28 resistive) | `0 / 11` |
+| `gravimetric_swc_pct` (`% SWC/FC`) | `3 / 11` |
+| `light_intensity_lux` (BH1750 lux) | `0 / 11` |
+| `light_ppfd_umol_m2_s` (PPFD) | `8 / 11` |
+| `heat_stress_risk` | `8 / 11` |
+| `water_stress_risk` | `3 / 11` (1 per class) |
+| `light_stress_risk` | `0 / 11` |
+| `overall_plant_stress` | `0 / 11` |
+| **Complete 4-Modality Rows** | **`0 / 11`** |
+
+## 2. Why Plant-Stress Random Forest Training Is Intentionally Disabled (`ml/train.py`)
+- Zero rows simultaneously measure temperature, relative humidity, soil moisture, and light.
+- Zero rows contain BH1750 `lux` or FC-28 resistive readings; PPFD vs. lux and gravimetric `% SWC/FC` vs. FC-28 `%` are never conflated.
+- `water_stress_risk` has only `3` rows (`1` per class), prohibiting k-fold cross-validation.
+- Therefore `ml/train.py` writes the feasibility verdict `ml_training_feasible=False` to `ml/evaluation_report.md` and refuses to deploy a trained stress model until real multi-sensor field observations are collected.
+
+## 3. Historical Data Schema for Future Hardware ML (`ml/field_schema.py`, `ml/data/tulsi_field_observations_schema.json`)
+To enable future valid ML training inside the `60 × 40 cm` tray, `validate_field_observation_row()` enforces a strict 20-column schema (`ml/data/tulsi_field_observations_template.csv`):
+- **Allowed Provenance (`data_origin`)**: Strictly `ESP8266_HARDWARE_VERIFIED` or `ESP32_HARDWARE_VERIFIED`. Rows tagged `SIMULATION` are rejected.
+- **Sensor Columns**: `temperature_c` (`-10..60 °C`), `humidity_pct` (`0..100%`), `soil_moisture_adc` (`0..1023` raw 10-bit ADC), optional `soil_moisture_calibrated_swc_pct` (`0..120%` — requires `calibration_profile_id`), optional `light_intensity_lux` (`0..200000` — forbidden if `bh1750_attached` is false), `fan_status` (`ON`/`OFF`).
+- **Independent Plant Labels**: `plant_height_cm` (`0.5..150`), `leaf_count` (`0..5000`), `growth_stage` (`1..5`), `wilting_score_0_3` (`0..3`), `leaf_chlorosis_score_0_3` (`0..3`), `stem_turgor_status`, `observed_stress_label` (`Normal`/`Moderate`/`High` — observed visually, never derived from sensor formulas), `stress_notes`, `observer_id`.
+
+## 4. Fan Control ML Training Pipeline (`ml/fan_control/`)
+In contrast to biological stress, fan automation telemetry was explicitly trained as an **experimental policy-learning Random Forest (`RF-FAN-1.0.0`)** on `1,600` synthetic samples (`ml/fan_control/dataset/synthetic_fan_dataset.csv`), split `80/20` (`1,280` train / `320` test), scaled via `StandardScaler` fit strictly on train, evaluated with 5-fold `StratifiedKFold`, and checked against a temperature-only ablation (`0.9812` vs `0.8281`). Historical runtime fan predictions are stored in PostgreSQL table `fan_prediction_history`.
+
+================================================================================
+DOCUMENT 10: agricultural_knowledge.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY Agricultural Knowledge Base (`farmingIntelligenceData.js` & `farmingDecisionEngine.js`)
+
+## 1. AI Farming Decision Intelligence Module
+SMARTPOLY includes an independent **AI Farming** module (`src/pages/AiFarmingIntelligencePage.jsx`) that helps growers match crops to seasons, locations, outdoor weather, greenhouse light conditions, and investment budgets without altering physical greenhouse fan automation.
+
+## 2. Automated Season & Light Detection (`src/utils/farmingDecisionEngine.js`)
+- **`detectCurrentSeasonFromMonth(date)`**:
+  - **Kharif (Monsoon)**: June – September (months index `5..8`)
+  - **Rabi (Cool / Post-Monsoon)**: October – February (months index `9..11, 0..1`)
+  - **Summer / Zaid**: March – May (months index `2..4`)
+- **`detectLightExposureFromSensor(lightLux)`**:
+  - Uses live or simulated **BH1750** lux telemetry: `>= 1500 lux` maps automatically to `'full-sun'` (`Full Sun, 6+ hrs direct light`), and `< 1500 lux` maps to `'partial-shade'` (`Partial Shade / Shade Net, 4–6 hrs`). Users can toggle manual overrides and click **Restore Auto Month & Sensor Light**.
+
+## 3. Seasonal Crop Recommendation Logic (`generateSeasonalRecommendations`)
+Inputs: `regionId` (`tn-plains`, `semi-arid`, `coastal`, `hill-cool`, `polyhouse`), `seasonId`, `waterAvailability` (`limited`, `moderate`, `assured`), `lightExposure`, live `weatherData`, and `sensorContext`.
+- **Supplementary Temperature Match**: Prefers verified outdoor temperature (`weatherData.current.temperature_c`) when available; falls back cleanly to greenhouse temperature if outdoor weather is unavailable. Never fabricates weather readings.
+- **Tier Classification**:
+  - **`RECOMMENDED` (`GOOD MATCH`)**: Matches season, region, water supply (`limited` rejects `'High'` and `'Moderate-High'` water crops), light exposure, and is not outside `tempRangeC`.
+  - **`CONDITIONAL` (`MODERATE FIT`)**: Matches season or region and meets water constraint.
+  - **`LOW_FIT` (`OFF-SEASON`)**: Remaining crops sorted at the bottom.
+
+## 4. Expanded 35-Crop Catalogue (`src/data/farmingIntelligenceData.js`)
+Organized across **6 categories** (`35` built-in crops + `1` `custom` entry, zero duplicates, all backed by local `.jpg` images in `public/images/crops/`):
+1. **Vegetables (12)**: Tomato, Brinjal, Chilli, Okra, Cucumber, Bitter Gourd, Bottle Gourd, French Beans, Spinach (Palak), Capsicum, Amaranthus (Keerai), Carrot.
+2. **Fruits (6)**: Banana, Papaya, Watermelon, Guava (Koyya), Mango (Maambazham), Strawberry.
+3. **Herbs (6)**: Tulsi (Holy Basil), Mint (Pudina), Coriander, Curry Leaves, Aloe Vera, Fenugreek (Methi).
+4. **Flowers (4)**: Rose, Jasmine (Malligai), Marigold (Chendu Malli), Hibiscus (Chemparuthi).
+5. **Cereals and Millets (4)**: Maize (Makka Cholam / Corn), Finger Millet (Ragi / Kelvaragu), Pearl Millet (Bajra / Cumbu), Sorghum (Cholam / Jowar).
+6. **Commercial Crops (3)**: Groundnut (Peanut / Verkadalai), Turmeric (Manjal), Ginger (Inji).
+
+*(Total: 12 Vegetables + 6 Fruits + 6 Herbs + 4 Flowers + 4 Cereals/Millets + 3 Commercial Crops = **35 distinct crops** + **Custom Crop** builder.)*
+
+## 5. 15-Section Farmer Cultivation Handbook (`CropCultivationGuide.jsx`)
+Each crop presents clean, emoji-free, single-column sections grouped into 3 farming phases:
+- **Part 1 · Growing Conditions & Climate (`01–07`)**: Crop Introduction, Suitable Soil, Soil pH, Suitable Temperature, Humidity Requirements, Sunlight Requirements, Watering Instructions.
+- **Part 2 · Soil Prep, Planting & Growth (`08–12`)**: Fertilizer Requirements, Land Preparation, Seed Selection and Sowing, Plant Spacing, Growing Stages.
+- **Part 3 · Crop Care, Harvest & Practical Advice (`13–15`)**: Common Pests and Diseases, Harvesting Time and Method, Practical Cultivation Tips.
+
+## 6. Economics & Live Agmarknet Integration (`EconomicsPage.jsx`, `InvestmentProfitEstimator.jsx`)
+- `calculateProfitEstimate()` computes `totalCost = sum(seed, fertilizer, soilPrep, irrigation, labour, other)`, `expectedRevenue = expectedYieldKg * marketPricePerKg`, `netProfit = expectedRevenue - totalCost`, and ROI % cleanly (returning `null` if price is missing rather than inventing prices).
+- Live `GET /api/market/prices` fetches Indian wholesale modal rates (`₹/kg`, converted from `₹/quintal ÷ 100`) from **Agmarknet / data.gov.in** (`resource/9ef84268-d588-465a-a308-a864a43d0070`) across Tamil Nadu, Karnataka, Kerala, Andhra Pradesh, Maharashtra, and Telangana.
+
+================================================================================
+DOCUMENT 11: tulsi_cultivation.md
+STATUS: implemented
+================================================================================
+
+# Tulsi (*Ocimum tenuiflorum*) Cultivation & Research Profile
+
+## 1. Role in SMARTPOLY
+**Tulsi** (*Ocimum tenuiflorum*, Holy Basil / *Thulasi*) is the primary flagship crop of SMARTPOLY's **`60 × 40 cm`** miniature greenhouse Digital Twin, plant stress research baseline (`ml/research_advisory.py`), accelerated 3D growth simulation (`backend/growth_simulator.py`), and Tamil Nadu agronomic economics reference (`EconomicsPage.jsx`).
+
+## 2. Published Research Reference Parameters (`ml/research_advisory.py` & `ml/data/tulsi_environmental_dataset.csv`)
+SMARTPOLY anchors Tulsi thermal, humidity, and drought thresholds strictly in peer-reviewed studies:
+- **Thermal Response — Walters & Currey (2019)** (*HortScience* 54(11):1915–1920, `doi:10.21273/HORTSCI12976-18`):
+  - Tested 5 growth-chamber setpoints (`11, 17, 23, 29, 35 °C`) under `268–366 µmol/m²/s` PPFD.
+  - Base temperature `Tb ~ 10.9 °C`; `11 °C` = cold stress (`High`), `17 °C` = suboptimal (`Moderate`), `23 °C` = linear growth (`Normal`), `29 °C` = peak fresh-mass gain (`Normal`), `35 °C` = superoptimal fresh-mass decline (`High`).
+  - Implemented advisory bands for Tulsi: `< 15 °C` (`High`), `15–< 20 °C` (`Moderate`), **`20.0–30.5 °C` (`Normal` / `LOW`)**, `> 30.5–< 35.0 °C` (`Moderate`), `>= 35.0 °C` (`High`).
+- **Controlled Environment Regime — Chutimanukul et al. (2022)** (*Frontiers in Plant Science*, `doi:10.3389/fpls.2022.1008917`):
+  - Plant Factory with Artificial Lighting (PFAL) hydroponic regime: `25–30 °C`, `70–75%` relative humidity, `~200 µmol/m²/s` LED PPFD.
+- **Substrate Moisture / Drought Stress — Toth et al. (2026)** (*Horticulturae* 12(4):470, `doi:10.3390/horticulturae12040470`):
+  - Gravimetric Soil Water Capacity (% SWC / Field Capacity): `70% SWC/FC` (well-watered control -> `Normal`), `50% SWC/FC` (moderate drought -> `Moderate`), `30% SWC/FC` (severe drought -> `High`).
+
+## 3. Agronomic Profile (`farmingIntelligenceData.js` & `EconomicsPage.jsx`)
+- **Climate & Tamil Nadu Cultivation**: Suited to tropical/subtropical warmth (`20–32 °C`), moderate humidity, full to bright partial sunlight, and well-drained sandy-loam/red-loam soils (`pH ~5.5–7.5` range across TNAU guidance).
+- **Harvest Cycle (TNAU Reference)**:
+  - **First Harvest**: Approximately **`90` days** after planting/transplanting.
+  - **Subsequent Ratoon Harvests**: Every **`~65–75` days** depending on irrigation and fertilization.
+- **Field Yield & 1-Acre Sample Economics (TNAU)**:
+  - Average fresh herbage yield: **`10,000 kg/hectare/year`** (rainfed/average), up to **`20,000 kg/hectare/year`** (irrigated potential).
+  - Documented TNAU **1-acre farmer case record**: `15,000 kg/acre/year` fresh leaves at `₹6/kg` = **`₹90,000` gross revenue**, **`₹5,425` reported expenses**, **`₹84,575` net income** (educational benchmark only, not a guarantee of commercial greenhouse profit from a `60 × 40 cm` prototype).
+
+## 4. Accelerated Digital Twin Growth Stages (`backend/growth_simulator.py`)
+In 3D simulation mode, Tulsi progresses gradually over **15 minutes (`900` seconds)** (`STAGE_DURATION_SECONDS = 180.0`):
+1. `SEEDLING` (`0–3 min`): `0–20%`, `2.5–6.5 cm`, 3D scale `0.18–0.34`
+2. `EARLY GROWTH` (`3–6 min`): `20–40%`, `6.5–13.0 cm`, 3D scale `0.34–0.52`
+3. `VEGETATIVE` (`6–9 min`): `40–65%`, `13.0–21.0 cm`, 3D scale `0.52–0.70`
+4. `DEVELOPING` (`9–12 min`): `65–85%`, `21.0–28.5 cm`, 3D scale `0.70–0.86`
+5. `MATURE` (`12–15 min`): `85–100%`, `28.5–34.4 cm`, 3D scale `0.86–1.00`
+*(Clearly labeled as `ACCELERATED PLANT GROWTH SIMULATION`; real biological Tulsi requires ~90 days to first harvest.)*
+
+## 5. Rose (*Rosa spp.*) Companion Twin Profile
+For comparison, SMARTPOLY's second Digital Twin models **Rose** with a cooler thermal optimum (**`15.0–25.0 °C`** normal, `<10 °C` or `>=35 °C` high stress) and 1-acre economics comparing open-field loose flowers (`₹1.50 L` setup, `₹4.00 L` gross, `₹2.80 L` net) vs. NHB polyhouse cut stems (`₹50.80 L` setup, `₹21.60 L` gross, `₹16.10 L` net).
+
+================================================================================
+DOCUMENT 12: fan_automation.md
+STATUS: implemented
+================================================================================
+
+# Exhaust Fan Automation & Safety Hysteresis
+
+## 1. Authoritative Control Architecture
+SMARTPOLY separates **authoritative thermal safety hysteresis** (which controls physical hardware and simulation state) from **experimental multi-parameter ML suggestions (`RF-FAN-1.0.0`)**.
+
+```
+                   Temperature >= 32.0 C  --->  FAN = ON  (Safety Heat Override)
+                   Temperature <= 28.0 C  --->  FAN = OFF (Safety Cool Shutoff)
+28.0 C < Temp < 32.0 C (Hysteresis Deadband):
+  - Simulator / receiver.py : Maintain previous fan_status
+  - ESP8266 + ML Advisory   : Apply ML prediction / hold prior confirmed state
+  - ESP8266 Startup / Sim   : Simulation holds OFF for first 60s (FAN_ACTIVATION_DELAY_SECONDS)
+  - ESP8266 Relay Guard     : Hold ON at least 15,000 ms (MIN_RELAY_HOLD_MS) to stop relay chatter
+  - Any Sensor Invalid/NaN  : Force relay OFF immediately (ESP8266 fail-safe)
+```
+
+## 2. Deterministic Hysteresis Rules
+Implemented consistently across `backend/simulation_runner.py`, `ml/research_advisory.py` (`enforce_fan_safety_hysteresis`), `ml/fan_control/predict.py` (`deterministic_fan_safety_fallback`), and `hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino` (`evaluateDeterministicSafety`):
+- **`temperature >= 32.0 °C`**: Unconditionally activates exhaust fan (`"ON"`).
+- **`temperature <= 28.0 °C`**: Unconditionally deactivates exhaust fan (`"OFF"`).
+- **`28.0 °C < temperature < 32.0 °C`**: Deadband preserves previous `"ON"`/`"OFF"` state so rapid sensor jitter around a single threshold never chatters the relay.
+- **Simulation Startup Delay**: `FAN_ACTIVATION_DELAY_SECONDS = 60.0` seconds keeps simulated `fan_status = "OFF"` during Stage 1 arming (`0–60 s`) before activating automatic hysteresis evaluation.
+
+## 3. Hardware Relay Safety & Confirmation (`esp8266_smartpoly_fan.ino`)
+- **GPIO Wiring**: Relay signal attached to `D5` (`GPIO14`), `RELAY_ACTIVE_LOW = true` (`LOW` drives fan ON, `HIGH` turns fan OFF).
+- **Anti-Chatter Hold Timer**: `MIN_RELAY_HOLD_MS = 15000UL` (`15` seconds). Once switched ON, the relay will not switch OFF until `15` seconds elapse, while high-temperature safety ON switches immediately.
+- **Sensor Fault Fail-Safe**: If `validateFourSensors(T, RH, Soil, Lux)` fails (e.g., disconnected I2C `SHT31` or `BH1750`, or out-of-range `FC-28`), `applyRelayOutput(false, "invalid_or_missing_sensors")` disables the relay safely.
+- **Physical State Confirmation**: `readConfirmedRelayState()` reads the actual `digitalRead(RELAY_PIN)` hardware level and reports `actual_fan_status` in `POST /api/fan-control/hardware`, letting the backend/UI distinguish `predicted_fan_status` (`pending_command`) from `actual_fan_status` (`relay_confirmed`).
+
+## 4. 3D Digital Twin Fan Synchronization (`BlenderGreenhouseViewer.jsx`)
+- Extracts the separated rotor mesh named `fan` while keeping its housing (`Plane001`) stationary.
+- Smooth angular velocity ramping in `useFrame()`:
+  - Target velocity when `fan_status === "ON"`: `FAN_TARGET_RAD_PER_SEC = 14.0 rad/s` (exponential spin-up `lambda = 3.4`).
+  - Smooth coast-down when `"OFF"`: `FAN_COAST_DOWN_LAMBDA = 1.9`.
+
+================================================================================
+DOCUMENT 13: backend_api_reference.md
+STATUS: implemented
+================================================================================
+
+# Backend API Reference (`backend/api.py`)
+
+> **Architecture Verification Note**: SMARTPOLY's backend is implemented in **Python FastAPI (`0.141.1`) + Uvicorn (`0.46.0`)** inside `backend/api.py` — **not** Node.js/Express.
+
+## 1. Security, CORS & Rate-Limiting Middleware
+- **CORS (`CORSMiddleware`)**: Outermost ASGI middleware reading comma-separated HTTPS origins from `SMARTPOLY_ALLOWED_ORIGINS` (dev defaults allow `localhost`/`127.0.0.1` ports `5173`, `5174`, `4173`; wildcard `*` origins are stripped). Allows methods `["GET", "POST"]` and headers `["Content-Type", "X-Admin-Token", "X-Device-Token"]`.
+- **Rate Limiting (`SlidingWindowLimiter`)**:
+  - Read routes: `SMARTPOLY_READ_RATE_LIMIT` (default `240` requests/min/IP).
+  - Write routes: `SMARTPOLY_WRITE_RATE_LIMIT` (default `5` requests/min/IP).
+  - Assistant chat (`POST /api/assistant/chat`): `CHAT_RATE_LIMIT_PER_MIN` (default `30` requests/min/IP).
+  - Failed Auth Lockout: `AUTH_FAIL_LIMIT_PER_5MIN = 10` failures triggers a `300`-second HTTP `429` lockout.
+- **Request Body Caps**: `MAX_REQUEST_BODY_BYTES = 4096` (`12288` for `/api/assistant/chat`).
+- **Production Hardening**: OpenAPI (`/docs`, `/redoc`, `/openapi.json`) disabled when `SMARTPOLY_ENV=production`; `HTTP 503` returned cleanly if PostgreSQL `PoolError` occurs without leaking connection details.
+
+## 2. Complete Endpoint Catalog (`13` Endpoints)
+
+### 2.1 Sensor Telemetry & System Status
+- **`GET /api/sensors/latest`**: Returns latest row (`id`, `node_id`, `temperature`, `humidity`, `light_intensity`, `soil_moisture`, `fan_status`, `timestamp`, `mode`, `data_source`, `fan_control_active`). Returns `503` if empty.
+- **`GET /api/sensors/history?limit=50`** (`1 <= limit <= 500`): Returns `{count, mode, data_source, readings: [...]}`.
+- **`GET /api/system/status`**: Health-check & metadata endpoint (`render.yaml` `healthCheckPath`). Returns `{simulation_status, mode, data_source, last_update, fan_status, fan_control_active, age_seconds, reset_requires_auth, database_backend}`.
+
+### 2.2 Plant Growth & Stress Advisories
+- **`GET /api/plant/growth`**: Returns current 5-stage accelerated growth state (`plant_type`, `current_stage`, `stage_number`, `growth_percentage`, `simulated_height_cm`, `scale_factor`, `simulation_age_seconds`, `next_stage_countdown_seconds`, `reset_counter`, `data_source`, `is_measured`).
+- **`POST /api/plant/growth/reset`**: Protected by `require_admin_access` (`X-Admin-Token` using `hmac.compare_digest`; fail-closed `403` in production if token `< 24` chars or unset). Rejects non-empty request bodies (`400`). Resets simulation back to Stage 1 `SEEDLING`.
+- **`GET /api/advisory/tulsi`** & **`GET /api/advisory/rose`**: Calls `evaluate_crop_research_advisory()` over latest telemetry (`heat_stress`, `water_stress`, `light_stress`, `overall_plant_stress`, `stress_score`, `fan_control`, `limitations`, `references`).
+
+### 2.3 Predictive Fan Control & Hardware Ingestion
+- **`GET /api/fan-control/latest?history_limit=10`** (`1..50`): Evaluates `RF-FAN-1.0.0` on latest DB reading without inserting a duplicate history row; includes recent `fan_prediction_history`.
+- **`POST /api/fan-control/predict`**: Accepts `FanPredictRequest` (`temperature`, `humidity`, `soil_moisture`, `light_intensity`, `node_id`), validates bounds (returns `422` if invalid), runs `RF-FAN-1.0.0`, records snapshot in DB.
+- **`POST /api/fan-control/hardware`**: Protected by `require_device_access` (`X-Device-Token`). Accepts `HardwareTelemetryRequest` (`node_id`, 4 sensors, `actual_fan_status`), inserts reading, switches mode to `"HARDWARE"`, records `fan_prediction_history`, and returns `recommended_relay_status` + `min_switch_hold_ms: 15000`.
+
+### 2.4 Outdoor Weather, Agmarknet Markets & AI Assistant
+- **`GET /api/weather/current?lat=&lon=&location=`**: Uses `OpenWeatherMap` if `SMARTPOLY_WEATHER_API_KEY` is set; otherwise queries **Open-Meteo** primary and falls back automatically to **MET Norway** (`User-Agent: SMARTPOLY-Greenhouse/1.0`), logging `HTTPError(status=...)`/`URLError(...)` cleanly, backed by 10-min cache (`600 s`) + 1-hour stale grace (`3600 s`).
+- **`GET /api/market/prices?crop=tomato&state=Tamil Nadu`**: Queries Indian Govt **Agmarknet (`data.gov.in`)** using `SMARTPOLY_GOV_MARKET_API_KEY` (state -> fuzzy alias scan -> national fallback), cached 5 min, converting `₹/quintal` to `₹/kg`.
+- **`POST /api/assistant/chat`**: Accepts `{message, history, preferred_language}` (`auto`/`en`/`ta`), injects live telemetry, stress, fan ML, weather, and mandi handlers, and enforces SMARTPOLY-only domain restrictions via `generate_smartpoly_reply()`.
+
+================================================================================
+DOCUMENT 14: database_schema.md
+STATUS: implemented
+================================================================================
+
+# Database Schema & Connection Lifecycle (`backend/database.py`)
+
+> **Database Architecture Note**: SMARTPOLY uses a **dual SQLite / PostgreSQL adapter** (`backend/database.py`) supporting local SQLite (`smartpoly.db`) and production **Supabase PostgreSQL** — **not** MongoDB.
+
+## 1. Dual Adapter & Connection Safety
+- **Backend Selection (`get_db_backend()`)**:
+  - Returns `"postgres"` when `DATABASE_URL` (`postgresql://` / `postgres://`) or `SMARTPOLY_PG_HOST` + `SMARTPOLY_PG_USER` are set.
+  - Returns `"sqlite"` in local development when PostgreSQL env vars are absent.
+  - Fails closed (`assert_production_database_configured()` raises `RuntimeError`) if `SMARTPOLY_ENV=production` without PostgreSQL configured.
+- **URI Normalization (`normalize_postgres_dsn`, `build_postgres_url`)**: Safely isolates `userinfo` before `urlsplit` and percent-encodes reserved password characters (`[`, `]`, `@`, `#`, `:`) without double-encoding existing `%XX` sequences. Enforces `sslmode=require` for non-localhost hosts.
+- **PostgreSQL Pool Exhaustion Protection**:
+  - Uses `psycopg2.pool.ThreadedConnectionPool` sized via `SMARTPOLY_DB_POOL_MIN=1`, `SMARTPOLY_DB_POOL_MAX=5`, `SMARTPOLY_DB_POOL_TIMEOUT=5.0`.
+  - `_ensure_pg_gate()` pairs a `threading.Semaphore(maxconn)` and `_CHECKOUT_COND` wait tracking around `pool.getconn()`.
+  - `db_cursor(commit=...)` guarantees `cursor.close()`, `conn.rollback()` on clean reads (preventing `'idle in transaction'` hangs), broken connection discard (`OperationalError` / `InterfaceError`), and `pool.putconn()` in `finally`.
+  - `close_db_pool()` drains active checkouts on FastAPI shutdown before calling `pool.closeall()`.
+- **SQLite Concurrency**: Enables `PRAGMA journal_mode=WAL`, `PRAGMA synchronous=NORMAL`, `PRAGMA busy_timeout=10000`, `PRAGMA foreign_keys=ON`.
+
+## 2. Database Tables
+
+### 2.1 `sensor_readings`
+Stores all simulated and hardware telemetry ticks.
+- **PostgreSQL**: `id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`, `node_id VARCHAR(32) NOT NULL DEFAULT 'ZONE_01'`, `temperature DOUBLE PRECISION NOT NULL`, `humidity DOUBLE PRECISION`, `light INTEGER`, `soil_moisture DOUBLE PRECISION`, `fan_status VARCHAR(3) NOT NULL DEFAULT 'OFF' CHECK (fan_status IN ('ON', 'OFF'))`, `timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()`. Indexed via `idx_sensor_readings_ts` (`timestamp DESC`).
+- **SQLite**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `node_id TEXT`, `temperature REAL`, `humidity REAL`, `light INTEGER`, `soil_moisture REAL`, `fan_status TEXT DEFAULT 'OFF'`, `timestamp DATETIME DEFAULT CURRENT_TIMESTAMP`.
+
+### 2.2 `fan_prediction_history` *(PostgreSQL schema; auto-checked on PG)*
+Tracks multi-parameter `RF-FAN-1.0.0` prediction snapshots alongside confirmed relay status:
+- `id BIGINT IDENTITY PRIMARY KEY`, `node_id VARCHAR(32)`, `timestamp TIMESTAMPTZ DEFAULT NOW()`, `temperature DOUBLE PRECISION`, `humidity DOUBLE PRECISION`, `soil_moisture DOUBLE PRECISION`, `light_intensity DOUBLE PRECISION`, `predicted_fan_status VARCHAR(16)`, `actual_fan_status VARCHAR(16)`, `model_version VARCHAR(32)`, `dataset_type VARCHAR(64)`, `prediction_confidence DOUBLE PRECISION`. Indexed via `idx_fan_prediction_ts` (`timestamp DESC`).
+
+### 2.3 `system_status`
+Singleton metadata key-value store:
+- `key TEXT PRIMARY KEY` (`"mode"` = `"SIMULATION"`/`"HARDWARE"`, `"data_source"` = e.g. `"sensor_simulator.py -> api.py (managed)"` or `"esp8266_http (ESP8266_01)"`), `value TEXT`, `updated_at`.
+
+### 2.4 `plant_growth`
+Singleton state (`id INTEGER PRIMARY KEY CHECK (id = 1)`) storing accelerated Tulsi growth progress:
+- `plant_type` (`'Tulsi'`), `current_stage` (`'SEEDLING'`..`'MATURE'`), `stage_number` (`1..5`), `growth_percentage`, `simulated_height_cm`, `scale_factor`, `simulation_age_seconds`, `simulation_start_timestamp`, `last_growth_update`, `next_growth_update`, `reset_counter` (incremented on reset so background simulator syncs seamlessly), `data_source` (`'ACCELERATED PLANT GROWTH SIMULATION'`), `is_measured` (`FALSE` / `0`).
+
+## 3. Data Retention & Migration Utilities
+- **`prune_sensor_history()`**: Deletes rows older than `SMARTPOLY_RETENTION_HOURS` (`168` h) and caps total row count at `SMARTPOLY_MAX_SENSOR_ROWS` (`10,000`).
+- **`backend/migrate_sqlite_to_postgres.py`**: Copies `sensor_readings`, `system_status`, and `plant_growth` cleanly into Supabase PostgreSQL without altering `smartpoly.db`; supports `--dry-run` read-only `SELECT 1` verification.
+- **`backend/backup_db.py`**: Online SQLite snapshot backup via `sqlite3.Connection.backup()`.
+
+================================================================================
+DOCUMENT 15: frontend_architecture.md
+STATUS: implemented
+================================================================================
+
+# Frontend Architecture (`src/`)
+
+## 1. Framework & Build Configuration
+- **Stack (`package.json`)**: React `^18.3.1`, React DOM `^18.3.1`, Vite `^6.0.3` (`@vitejs/plugin-react ^4.3.4`), Three.js `^0.169.0`, `@react-three/fiber ^8.17.10`, `@react-three/drei ^9.117.3`.
+- **Vite Bundling (`vite.config.js`)**:
+  - Dev server proxies `/api/*` requests cleanly to `http://127.0.0.1:8000` (`changeOrigin: true`).
+  - Production build disables source maps (`sourcemap: false`) and splits WebGL chunks (`three`, `r3f`) cleanly.
+- **Security Headers (`public/_headers` & `index.html`)**: Enforces CSP (`default-src 'self'`, `script-src 'self'`, Google Fonts allowlist, `connect-src 'self' blob: https:`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Permissions-Policy`, and `Strict-Transport-Security`.
+
+## 2. Application Shell & Navigation (`src/App.jsx`)
+- **Persistent Sidebar & Top Crop Context Bar**: Switches smoothly across **6 top-level views** while preserving active crop selection (`tulsi` or `rose`) via URL hash routing:
+  1. `digital-twin` (`#tulsi` / `#rose`) — `Greenhouse3D.jsx` (Tulsi) or `RosePage.jsx` (Rose)
+  2. `analytics` (`#analytics`) — `AnalyticsPage.jsx`
+  3. `stress-fan-ai` (`#stress-fan-ai`) — `StressAndFanPage.jsx`
+  4. `ai-farming-intelligence` (`#ai-farming-intelligence`) — `AiFarmingIntelligencePage.jsx`
+  5. `economics` (`#economics`) — `EconomicsPage.jsx`
+  6. `assistant` (`#assistant`) — `AssistantPage.jsx`
+
+## 3. Telemetry State Hook (`src/hooks/useSensorTelemetry.js`)
+- **`getApiBase()`**: Reads `import.meta.env.VITE_API_BASE_URL` at build time, ignores insecure `http://` URLs in production builds, and falls back to same-origin `/api` in dev proxy mode.
+- **Independent Endpoint Resolution (`fetchAll()`)**: Polls all `7` telemetry/advisory/fan-ML endpoints every `2000 ms` using `AbortController` (`8000 ms` timeout) and marks the system `'connected'` as long as `/api/sensors/latest` validates numeric temperature (`normalizeSensorPayload()`), preventing auxiliary endpoint blips from causing false `"CONNECTION LOST"` states.
+- **Resilient Outdoor Weather (`resolveRegionWeatherWithFallback()`)**: Queries `${apiBase}/api/weather/current` (`15000 ms` timeout) every `5` minutes with 5-second coordinate deduplication; if backend returns `UNAVAILABLE` or fails, safely falls back to direct browser `GET https://api.open-meteo.com/v1/forecast` (`normalizeDirectOpenMeteoResponse()`), tagging `provider: 'Open-Meteo (Browser Fallback)'`.
+- **Admin Reset Auth (`resetSimulation(adminToken)`)**: Uses `AdminResetControl.jsx` — 1-click `RESET SIM` in unauthenticated dev mode, or in-memory password prompt sending `X-Admin-Token` header in production (never persisted in localStorage or code bundles).
+
+================================================================================
+DOCUMENT 16: digital_twin_documentation.md
+STATUS: implemented
+================================================================================
+
+# 3D Digital Twin Documentation (`Greenhouse3D.jsx`, `BlenderGreenhouseViewer.jsx`, `RoseGreenhouse3D.jsx`)
+
+## 1. Dual-Model Greenhouse Architecture
+SMARTPOLY provides interactive WebGL 3D Digital Twins for both **Tulsi** and **Rose** using Three.js (`0.169.0`), React Three Fiber (`8.17.10`), and `@react-three/drei` (`9.117.3`):
+
+### 1.1 Tulsi Blender GLB Digital Twin (`BlenderGreenhouseViewer.jsx`, `greenhouseMapping.js`)
+Uses two unmodified Blender-exported GLB files inside `public/models/`:
+- **`flowerVaseclosed.glb`** (`defaultSize: [0.8001, 1.0972, 1.2039]`): Initial assembled greenhouse with the arched polythene canopy enclosing the rectangular base.
+- **`flowerVase.glb`** (`defaultSize: [1.8, 1.1, 1.2]`): Open/exploded state displaying the canopy and base separated cleanly.
+- **Open/Close Crossfade**: Smooth `400 ms` transition (`FADE_OUT_DURATION = 0.2 s` + `FADE_IN_DURATION = 0.2 s`) ensuring both models are never displayed simultaneously.
+- **Dev Console Scene Inspection (`src/utils/glbInspector.js`)**: `inspectGlbScene()` traverses loaded GLB nodes and logs bounding boxes, vertex counts, materials, and parent-child hierarchies strictly to the dev console without mutating geometry.
+
+### 1.2 Live 3D Behavioral Synchronization
+- **Exhaust Fan Blade Rotation**: Locates mesh `fan` while keeping housing `Plane001` fixed. Spins up smoothly (`FAN_TARGET_RAD_PER_SEC = 14.0 rad/s`, `FAN_SPIN_UP_LAMBDA = 3.4`) when `fan_status === "ON"` and coasts down (`FAN_COAST_DOWN_LAMBDA = 1.9`) when `"OFF"`.
+- **Tulsi Accelerated Growth Animation**: `isTulsiPlantCluster()` identifies leaf-bearing plant clusters (`Sketchfab_model001..011`) grounded at `y = 0` and scales them smoothly using `growthScale` (`0.18` in Stage 1 Seedling up to `1.00` in Stage 5 Mature) alongside gentle leaf breeze oscillation. Sensors remain unscaled.
+
+### 1.3 Rose Procedural 3D Digital Twin (`ProceduralRosePlant.jsx`, `RoseSceneModel.jsx`, `RoseGreenhouse3D.jsx`)
+Because no Blender Rose GLB was present, `ProceduralRosePlant.jsx` procedurally builds stems, serrated-style curved `THREE.ShapeGeometry` leaves, sepals, calyxes, closed buds, and cupped open rose blooms that grow dynamically in height, foliage density, and bloom opening across growth stages inside the shared `60 × 40 cm` greenhouse enclosure frame.
+
+## 2. Camera Framing, Controls & Lighting
+- **`solveFramingDistance()`**: Binary-searches perspective camera distance over 8 bounding-box corners so the greenhouse occupies `TARGET_VIEWPORT_FILL = 0.77` (~75% of viewport) at `CAMERA_FOV = 36`, `HOME_VIEW_DIRECTION = [0.58, 0.36, 0.84]`, `CAMERA_MIN_DISTANCE = 0.65`, `CAMERA_MAX_DISTANCE = 14.0`.
+- **User Interactions**: 360° OrbitControls rotation, zoom, pan, touch gestures, **OPEN / CLOSE GREENHOUSE** toggle, **RESET CAMERA**, **FULLSCREEN**, and responsive `CanopyOverviewKpis` + `CanopyTemperatureCard` overlays.
+- **Studio Lighting**: Uses `@react-three/drei` `Environment` (`Lightformer` panels) + directional shadow-casting lighting + `ContactShadows` over warm background `#F4F3ED` / `#F5F6F1`.
+
+================================================================================
+DOCUMENT 17: dashboard_documentation.md
+STATUS: implemented
+================================================================================
+
+# Dashboard Documentation (Web Analytics & Separate Streamlit App)
+
+SMARTPOLY maintains **two independent dashboard surfaces** serving distinct workflows:
+
+## 1. Web Application Dashboards (React + Custom SVG Charts)
+Implemented across `AnalyticsPage.jsx`, `TelemetryCharts.jsx`, `RoseVisuals.jsx`, `CanopyTemperatureCard.jsx`, and `CanopyOverviewKpis.jsx` using pure responsive SVG charts without heavy external charting libraries:
+- **Canopy Overview KPIs**: Temperature (°C, SHT31), Air Humidity (%, SHT31), Soil Moisture (%, FC-28), Light Intensity (lux, BH1750), Exhaust Fan (`ON`/`OFF`), and Accelerated Growth stage/age (`SEEDLING`..`MATURE`, height in cm).
+- **Clear Provenance Labels**: Every badge explicitly separates `Simulated Demo` / `Simulated Demo Readings` from `Hardware Live` / `Actual Hardware Readings (ESP8266)` when ESP8266 telemetry is active.
+- **Time-Series Visualizations (`TelemetryCharts.jsx`)**: Smooth SVG trend charts plotting the last `40` polling points (`/api/sensors/history?limit=40`).
+- **Simple-English Cultivation Comparison (`AnalyticsPage.jsx`)**: Renders the 5-row *Traditional Farming vs SMARTPOLY* matrix identically across both Tulsi and Rose views (`Soil Moisture`, `Temperature`, `Humidity`, `Light`, `Ventilation`).
+
+## 2. Independent Local Streamlit Dashboard (`dashboard/app.py`)
+Kept strictly separate from Cloudflare Pages / Render production deployment for local bench diagnostics:
+- **Framework**: `streamlit` + `streamlit_autorefresh` (`interval=2000` ms) + `pandas` + `sqlite3`.
+- **Database Access**: Connects directly to local SQLite (`DB_NAME`, default `smartpoly.db`), reading `SELECT * FROM sensor_readings ORDER BY id DESC`, `get_system_metadata()`, and `get_plant_growth()`.
+- **Displayed Sections**:
+  1. Mode banner (`MEASURED DATA` vs. `SIMULATED DATA` disclaimer).
+  2. 5 top metric cards (Temperature, Air Humidity, Light Intensity lux, Soil Moisture %, Exhaust Fan state).
+  3. **Plant Development Monitoring**: Simulated plant type, stage (`1–5`), simulated height (cm), growth %, `mm:ss` age, progress bar, fan arming countdown (`60s`), and local **Reset Simulation** button (`reset_plant_growth()`).
+  4. **Environmental Alerts**: Temperature alerts (`>= 32°C` error, `>= 30°C` warning inside deadband, `< 30°C` demo normal) and soil moisture alerts (`< 30%` low, `> 70%` high).
+  5. **Charts & Raw Table**: 4 `st.line_chart` panels (Temperature, Air Humidity, Light Intensity, Soil Moisture) + recent 20-row `st.dataframe`.
+
+================================================================================
+DOCUMENT 18: troubleshooting_guide.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY Troubleshooting Guide
+
+## 1. Outdoor Weather Displays "Weather Unavailable"
+- **Possible Causes**:
+  1. Render free-tier shared outbound NAT IP rate-limited by `api.open-meteo.com` (`HTTPError(status=429)`).
+  2. Local firewall/offline environment or DNS failure.
+  3. Outdated frontend build missing direct browser fallback.
+- **Implemented Remedies & Checks**:
+  - Backend (`backend/api.py`) automatically fails over from `Open-Meteo` to `MET Norway` (`api.met.no`) and caches valid weather for `600s` (`3600s` stale grace).
+  - Frontend (`useSensorTelemetry.js`) automatically calls `https://api.open-meteo.com/v1/forecast` directly from the visitor's browser whenever the backend returns `UNAVAILABLE`.
+  - Use the **Retry** button on `SeasonalSoilAdvisor` (`{ force: true }`) or inspect `GET /api/weather/current` on Render.
+
+## 2. Deployed Frontend Shows "CONNECTION LOST" or `--`
+- **Check `VITE_API_BASE_URL`**: On Cloudflare Pages, `VITE_API_BASE_URL` must be set at build time to `https://smartpoly-api.onrender.com` (HTTPS only; `http://` is ignored in production).
+- **Check CORS (`SMARTPOLY_ALLOWED_ORIGINS`)**: Render backend must include exact Cloudflare Pages origin (e.g., `https://3d-smart-poly.pages.dev`) without trailing slashes or wildcards.
+- **Cold-Start Spin-Up**: Render free instances spin down after inactivity; initial `/api/system/status` can take several seconds before 2s polling stabilizes.
+
+## 3. PostgreSQL `PoolError: connection pool exhausted` on Render
+- **Cause**: Concurrent requests exceeding `SMARTPOLY_DB_POOL_MAX` (`5`) or leaked checkouts.
+- **Checks & Controls**: `backend/database.py` guards checkouts with `threading.Semaphore(maxconn)`, wait timeout (`SMARTPOLY_DB_POOL_TIMEOUT = 5.0`), automatic rollback of read transactions, and HTTP `503` response instead of crashing workers. Keep `--workers 1` in `render.yaml` so Supabase session-pooler slots aren't exhausted by multiple worker processes.
+- **Special Password Characters**: Use `normalize_postgres_dsn()` / URL-encoded passwords in `DATABASE_URL`; reserved characters (`[`, `]`, `@`, `#`, `:`) inside unencoded passwords previously raised `ValueError` in `urlsplit()`.
+
+## 4. Live Mandi Prices ("No live mandi upload" / Key Missing)
+- **Check `SMARTPOLY_GOV_MARKET_API_KEY`**: Must be configured server-side (in `.env` locally or Render environment vars). Never expose inside `VITE_*`.
+- **Empty State Behavior**: If daily Agmarknet state feeds have zero uploads for an unusual crop on a given day, SMARTPOLY scans state aliases (`100` rows) then national records, and provides direct `agmarknet.gov.in` / `enam.gov.in` links rather than fabricating prices.
+
+## 5. ESP8266 Hardware & Serial Receiver Issues
+- **HTTP `429` During 2s Hardware Polling**: Default `SMARTPOLY_WRITE_RATE_LIMIT` is `5/min`; raise it (e.g., `60`) on Render when streaming real ESP8266 POSTs every `2` seconds.
+- **HTTP `401`/`403`/`429` Auth Lockout**: Verify `X-Device-Token` matches `SMARTPOLY_DEVICE_TOKEN`; `10` failed attempts trigger a `300s` IP lockout.
+- **Relay Held OFF Unexpectedly**: Check Serial Monitor for `[SENSOR_FAULT]` — if `SHT31` (`0x44`), `BH1750` (`0x23`), or `FC-28` (`A0`) disconnects or returns `NaN`, `validateFourSensors()` forces the relay OFF for safety.
+- **Serial `esp32_receiver.py` Unavailable**: Confirm `SMARTPOLY_SERIAL_PORT` (`COM3`), close Arduino IDE Serial Monitor (exclusive port lock), and match `115200` baud.
+
+## 6. Predictive Fan Shows `UNAVAILABLE` or Stress Shows `UNAVAILABLE`
+- All 4 sensors (`temperature`, `humidity`, `soil_moisture`, `light_intensity`) must be numeric and in bounds for `RF-FAN-1.0.0`.
+- In `HARDWARE` mode, soil water stress and light stress remain `UNAVAILABLE` until FC-28 gravimetric soil calibration (`ml/calibration.py`) and physical lux validation are supplied.
+
+================================================================================
+DOCUMENT 19: system_workflows.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY System Workflows
+
+## 1. Local Development Startup Workflow
+1. Activate Python environment (`.venv`) and install `requirements.txt` (plus `requirements-ml.txt` if retraining `ml/fan_control`).
+2. Start simulation writer OR FastAPI API:
+   - Option A (Standalone simulator + API): `python backend/receiver.py` + `uvicorn backend.api:app --reload --port 8000`
+   - Option B (Managed simulator inside API): set `SMARTPOLY_ENABLE_BACKGROUND_SIMULATOR=true` and run `uvicorn backend.api:app --port 8000`
+   - Optional local Streamlit monitor: `streamlit run dashboard/app.py`
+3. Start frontend: `npm run dev` (serves `http://localhost:5173`, proxying `/api/*` to `127.0.0.1:8000`).
+
+## 2. Production Telemetry & Simulation Lifecycle
+1. On FastAPI startup (`lifespan` in `backend/api.py`), `assert_production_database_configured()` verifies PostgreSQL `DATABASE_URL` (`SMARTPOLY_ENV=production`), `create_table()` ensures schema readiness, and `SimulationEngine.initialize_from_db()` restores saved `plant_growth` age and fan state.
+2. Every `2.0 s`, `_managed_simulator_loop()` checks `system_status.mode`:
+   - If `"HARDWARE"`, simulation yields so physical ESP8266 readings are never overwritten.
+   - If `"SIMULATION"`, `generate_sensor_data()` emits synthetic values (`25–38°C`, `45–85% RH`, `500–3000 lux`, `20–80%` soil), applies `>=32°C ON / <=28°C OFF` hysteresis after `60s` arming, computes accelerated growth stage (`1–5`), persists via `persist_simulation_tick()`, and runs `prune_sensor_history()` every `300` ticks.
+3. On shutdown, the background task stops before `close_db_pool()` drains active PostgreSQL connections cleanly.
+
+## 3. ESP8266 Hardware Control & Cloud Sync Workflow
+1. ESP8266 samples `SHT31`, `BH1750`, and `FC-28` every `2000 ms`.
+2. `validateFourSensors()` verifies all 4 readings are finite and in range (forcing relay `OFF` on fault).
+3. Reads actual GPIO relay pin (`readConfirmedRelayState()`).
+4. If WiFi is connected, sends authenticated HTTPS `POST /api/fan-control/hardware` (`X-Device-Token`).
+5. Backend stores reading, switches mode to `"HARDWARE"`, computes `RF-FAN-1.0.0` prediction + hysteresis override, records `fan_prediction_history`, and returns `recommended_relay_status`.
+6. ESP8266 runs local `evaluateDeterministicSafety()` (guaranteeing `>=32°C ON` / `<=28°C OFF` even if WiFi drops) and actuates `D5` honoring `15000 ms` `MIN_RELAY_HOLD_MS`.
+
+## 4. Plant Stress & Fan ML Evaluation Workflow
+- `/api/advisory/tulsi` and `/api/advisory/rose` fetch latest telemetry + previous reading (for deadband `prev_fan_status`), evaluate thermal/water/light zones, compute composite `0–100` score when all 3 dimensions are valid, tag `PRELIMINARY / SIMULATION` or `UNAVAILABLE`, and attach deterministic fan status (`ml_override_allowed: False`).
+- `/api/fan-control/latest` validates all 4 inputs (`validate_four_sensors`), computes `vpd_kpa`, `temp_humidity_stress`, `solar_drying_demand`, scales with `scaler_mean`/`scaler_scale`, averages 200 tree probabilities in `random_forest_fan_trees.json`, and returns prediction + confidence + `relay_confirmed`.
+
+## 5. Production Deployment Verification Workflow
+1. Run `python -m unittest tests/test_weather_endpoint.py tests/test_smartpoly_assistant.py ml/tests/test_ml_audit_fixes.py ml/fan_control/tests/test_predictive_fan_control.py`.
+2. Run `python tests/security_test.py`.
+3. Audit dependencies (`pip check`, `pip-audit -r requirements.txt`, `npm audit`).
+4. Build production frontend (`npm run build`) verifying `dist/models/*.glb`, `dist/images/crops/*.jpg`, and `dist/_headers`.
+
+================================================================================
+DOCUMENT 20: smartpoly_faq.md
+STATUS: implemented
+================================================================================
+
+# SMARTPOLY Technical FAQ
+
+**Q1. What is SMARTPOLY?**  
+SMARTPOLY is an IoT-enabled Smart Greenhouse Digital Twin, automated exhaust ventilation, plant stress monitoring, and AI farming decision-support system designed around a `60 × 40 cm` prototype greenhouse for Tulsi and Rose.
+
+**Q2. Which 4 environmental inputs does SMARTPOLY monitor and require for fan ML?**  
+Temperature (`SHT31`, °C), Relative Humidity (`SHT31`, %), Soil Moisture (`FC-28`, %), and Light Intensity (`BH1750`, lux).
+
+**Q3. Does SMARTPOLY use Node.js/Express and MongoDB in its backend?**  
+No. The implemented backend is **Python FastAPI (`0.141.1`) + Uvicorn** (`backend/api.py`) backed by **SQLite** locally and **Supabase PostgreSQL** in production (`backend/database.py`).
+
+**Q4. How does exhaust fan safety work, and can ML override temperature limits?**  
+Deterministic hysteresis (`>= 32.0 °C` ON, `<= 28.0 °C` OFF, previous state held inside `28–32 °C`) is strictly authoritative (`ml_override_allowed: False`). The `RF-FAN-1.0.0` Random Forest acts as an experimental multi-parameter advisor only.
+
+**Q5. Why are there no `.pkl` Random Forest files for Tulsi plant stress prediction?**  
+Auditing `ml/data/tulsi_environmental_dataset.csv` after removing synthetic records left `n = 11` genuine literature rows with `0/11` multi-sensor overlap across all 4 modalities. Forced RF training was disabled in `ml/train.py` and replaced with transparent research-reference zones (`ml/research_advisory.py`).
+
+**Q6. Why are uncalibrated FC-28 readings not treated as equal to % SWC/FC?**  
+Uncalibrated FC-28 values reflect soil electrical conductivity/resistance between air (`920` ADC) and water (`340` ADC), whereas published drought thresholds (Toth et al. 2026) measure gravimetric Soil Water Capacity (`% SWC/FC`). Empirical calibration via `ml/calibration.py` (`>= 3` points) is required before direct hardware comparison.
+
+**Q7. Are `ArduinoOTA` and `LittleFS` implemented in the ESP8266 firmware?**  
+No. `hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino` implements WiFi HTTPS POST, I2C sensor acquisition, fault shutoff, 15-second relay dwell, and offline hysteresis fallback in RAM, while `ArduinoOTA` and `LittleFS` flash buffering remain unimplemented / planned.
+
+**Q8. How does SMARTPOLY keep outdoor weather working after cloud deployment?**  
+`GET /api/weather/current` uses `Open-Meteo` primary with automatic `MET Norway` server fallback and 10-minute caching; if the backend still returns `UNAVAILABLE`, `useSensorTelemetry.js` executes a direct browser fallback to `api.open-meteo.com`.
+
+**Q9. Does the 15-minute growth simulation mean real Tulsi grows in 15 minutes?**  
+No. It is explicitly flagged `ACCELERATED PLANT GROWTH SIMULATION` (`3` min per stage, `is_measured: false`) for Digital Twin visualization; real Tulsi takes `~90` days to first harvest under TNAU field guidance.
+
+**Q10. Does the SMARTPOLY AI Assistant call OpenAI, Gemini, or Claude APIs?**  
+No. `backend/smartpoly_assistant.py` runs an offline-capable in-house multilingual engine (English, Tamil, Tanglish) paired with `backend/smartpoly_kb.py` and live backend telemetry/API hooks without paid external LLM APIs.

@@ -1,0 +1,299 @@
+{
+  "project": "SMARTPOLY-GPT Knowledge Extraction",
+  "version": "1.0.0",
+  "extraction_date_utc": "2026-12-20T16:10:51.320526+00:00",
+  "output_directory": "SMARTPOLY-GPT/datasets/smartpoly/expanded",
+  "four_mandatory_environmental_inputs": [
+    "temperature (SHT31, C)",
+    "humidity (SHT31, %)",
+    "soil_moisture (FC-28, % / calibrated % SWC)",
+    "light_intensity (BH1750, lux)"
+  ],
+  "document_count": 20,
+  "total_knowledge_characters": 81924,
+  "total_knowledge_words": 9678,
+  "qa_pair_count": 363,
+  "corpus_file": {
+    "name": "smartpoly_expanded_corpus.txt",
+    "char_count": 86486,
+    "word_count": 9818
+  },
+  "qa_file": {
+    "name": "smartpoly_qa_dataset.jsonl",
+    "line_count": 363
+  },
+  "documents": [
+    {
+      "index": 1,
+      "document": "project_overview.md",
+      "char_count": 4800,
+      "word_count": 557,
+      "source_files": [
+        "package.json",
+        "README.md",
+        "render.yaml"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 2,
+      "document": "system_architecture.md",
+      "char_count": 5281,
+      "word_count": 620,
+      "source_files": [
+        "backend/api.py",
+        "backend/database.py",
+        "render.yaml",
+        "public/_headers",
+        "vite.config.js"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 3,
+      "document": "sensor_technical_reference.md",
+      "char_count": 4660,
+      "word_count": 603,
+      "source_files": [
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "backend/sensor_simulator.py",
+        "ml/calibration.py",
+        "ml/fan_control/feature_config.py"
+      ],
+      "implementation_status": "implemented_with_planned_calibration"
+    },
+    {
+      "index": 4,
+      "document": "esp8266_firmware_documentation.md",
+      "char_count": 4608,
+      "word_count": 611,
+      "source_files": [
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino"
+      ],
+      "implementation_status": "implemented_with_planned_ota_littlefs"
+    },
+    {
+      "index": 5,
+      "document": "iot_communication.md",
+      "char_count": 3899,
+      "word_count": 435,
+      "source_files": [
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "backend/esp32_receiver.py",
+        "backend/api.py",
+        "src/hooks/useSensorTelemetry.js"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 6,
+      "document": "offline_storage_and_sync.md",
+      "char_count": 4266,
+      "word_count": 518,
+      "source_files": [
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "backend/database.py",
+        "backend/backup_db.py",
+        "backend/migrate_sqlite_to_postgres.py",
+        "backend/api.py"
+      ],
+      "implementation_status": "partial_no_littlefs_queue"
+    },
+    {
+      "index": 7,
+      "document": "random_forest_fan_model.md",
+      "char_count": 5242,
+      "word_count": 580,
+      "source_files": [
+        "ml/fan_control/feature_config.py",
+        "ml/fan_control/generate_dataset.py",
+        "ml/fan_control/train_model.py",
+        "ml/fan_control/evaluate_model.py",
+        "ml/fan_control/predict.py",
+        "ml/fan_control/evaluation_report.md",
+        "ml/fan_control/feature_importance_report.md"
+      ],
+      "implementation_status": "experimental"
+    },
+    {
+      "index": 8,
+      "document": "plant_stress_prediction.md",
+      "char_count": 5111,
+      "word_count": 654,
+      "source_files": [
+        "ml/research_advisory.py",
+        "ml/calibration.py",
+        "src/components/PlantStressMonitor.jsx"
+      ],
+      "implementation_status": "implemented_research_advisory"
+    },
+    {
+      "index": 9,
+      "document": "historical_data_and_training.md",
+      "char_count": 4391,
+      "word_count": 527,
+      "source_files": [
+        "ml/data/tulsi_environmental_dataset.csv",
+        "ml/preprocess.py",
+        "ml/train.py",
+        "ml/evaluation_report.md",
+        "ml/field_schema.py",
+        "ml/data/tulsi_field_observations_schema.json"
+      ],
+      "implementation_status": "ml_training_disabled_research_audit"
+    },
+    {
+      "index": 10,
+      "document": "agricultural_knowledge.md",
+      "char_count": 4442,
+      "word_count": 540,
+      "source_files": [
+        "src/data/farmingIntelligenceData.js",
+        "src/data/extendedCropsDataset.js",
+        "src/utils/farmingDecisionEngine.js",
+        "src/components/farmingIntelligence/SeasonalSoilAdvisor.jsx",
+        "src/components/farmingIntelligence/CropCultivationGuide.jsx",
+        "src/components/farmingIntelligence/InvestmentProfitEstimator.jsx"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 11,
+      "document": "tulsi_cultivation.md",
+      "char_count": 3983,
+      "word_count": 513,
+      "source_files": [
+        "ml/research_advisory.py",
+        "ml/data/tulsi_environmental_dataset.csv",
+        "backend/growth_simulator.py",
+        "src/pages/EconomicsPage.jsx",
+        "src/data/farmingIntelligenceData.js"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 12,
+      "document": "fan_automation.md",
+      "char_count": 3132,
+      "word_count": 371,
+      "source_files": [
+        "backend/simulation_runner.py",
+        "ml/research_advisory.py",
+        "ml/fan_control/predict.py",
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "src/components/BlenderGreenhouseViewer.jsx"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 13,
+      "document": "backend_api_reference.md",
+      "char_count": 4630,
+      "word_count": 458,
+      "source_files": [
+        "backend/api.py",
+        "backend/smartpoly_assistant.py",
+        "backend/smartpoly_kb.py"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 14,
+      "document": "database_schema.md",
+      "char_count": 4536,
+      "word_count": 457,
+      "source_files": [
+        "backend/database.py",
+        "backend/migrate_sqlite_to_postgres.py",
+        "backend/backup_db.py"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 15,
+      "document": "frontend_architecture.md",
+      "char_count": 2757,
+      "word_count": 292,
+      "source_files": [
+        "package.json",
+        "vite.config.js",
+        "index.html",
+        "public/_headers",
+        "src/App.jsx",
+        "src/hooks/useSensorTelemetry.js",
+        "src/components/AdminResetControl.jsx"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 16,
+      "document": "digital_twin_documentation.md",
+      "char_count": 3073,
+      "word_count": 363,
+      "source_files": [
+        "src/components/Greenhouse3D.jsx",
+        "src/components/BlenderGreenhouseViewer.jsx",
+        "src/config/greenhouseMapping.js",
+        "src/utils/glbInspector.js",
+        "src/components/rose/RoseGreenhouse3D.jsx",
+        "src/components/rose/ProceduralRosePlant.jsx"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 17,
+      "document": "dashboard_documentation.md",
+      "char_count": 2497,
+      "word_count": 302,
+      "source_files": [
+        "src/pages/AnalyticsPage.jsx",
+        "src/components/visuals/TelemetryCharts.jsx",
+        "src/components/canopy/CanopyTemperatureCard.jsx",
+        "src/components/canopy/CanopyOverviewKpis.jsx",
+        "dashboard/app.py"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 18,
+      "document": "troubleshooting_guide.md",
+      "char_count": 3833,
+      "word_count": 475,
+      "source_files": [
+        "backend/api.py",
+        "backend/database.py",
+        "src/hooks/useSensorTelemetry.js",
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "backend/esp32_receiver.py"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 19,
+      "document": "system_workflows.md",
+      "char_count": 3587,
+      "word_count": 393,
+      "source_files": [
+        "backend/api.py",
+        "backend/simulation_runner.py",
+        "backend/receiver.py",
+        "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+        "src/hooks/useSensorTelemetry.js"
+      ],
+      "implementation_status": "implemented"
+    },
+    {
+      "index": 20,
+      "document": "smartpoly_faq.md",
+      "char_count": 3196,
+      "word_count": 409,
+      "source_files": [
+        "backend/api.py",
+        "ml/research_advisory.py",
+        "ml/fan_control/feature_config.py",
+        "backend/smartpoly_assistant.py"
+      ],
+      "implementation_status": "implemented"
+    }
+  ]
+}

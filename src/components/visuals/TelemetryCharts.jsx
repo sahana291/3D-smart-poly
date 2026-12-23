@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -54,6 +55,7 @@ export function ArcGauge({
   tooltipText = '',
   hasData = true,
 }) {
+  const { t } = useLanguage();
   const [hovered, setHovered] = useState(false);
   const gradId = useId();
 
@@ -136,7 +138,7 @@ export function ArcGauge({
         {hovered && tooltipText && (
         <div className="sp-tooltip" role="status">
           <strong>{label}:</strong>{' '}
-          {hasData && typeof value === 'number' ? `${value.toFixed(decimals)} ${unit}` : 'Unavailable'} —{' '}
+          {hasData && typeof value === 'number' ? `${value.toFixed(decimals)} ${unit}` : t('status.unavailable')} —{' '}
           {tooltipText}
         </div>
       )}
@@ -148,6 +150,7 @@ export function ArcGauge({
  * Vertical Moisture Column Gauge for Soil Moisture Probe.
  */
 export function MoistureColumnGauge({ value, hasData }) {
+  const { t } = useLanguage();
   const [hovered, setHovered] = useState(false);
   const pct = hasData && typeof value === 'number' ? clamp(value, 0, 100) : 0;
 
@@ -163,15 +166,15 @@ export function MoistureColumnGauge({ value, hasData }) {
           <span>50%</span>
           <span>0%</span>
         </div>
-        <div className="sp-col-track" role="img" aria-label={`Soil moisture ${pct.toFixed(1)}%`}>
+        <div className="sp-col-track" role="img" aria-label={`${t('sensors.soilMoisture')} ${pct.toFixed(1)}%`}>
           <div className="sp-col-fill" style={{ height: `${pct}%` }} />
-          <div className="sp-col-line" style={{ bottom: '30%' }} title="30% info alert marker" />
-          <div className="sp-col-line" style={{ bottom: '70%' }} title="70% info alert marker" />
+          <div className="sp-col-line" style={{ bottom: '30%' }} title="30%" />
+          <div className="sp-col-line" style={{ bottom: '70%' }} title="70%" />
         </div>
       </div>
       {hovered && (
         <div className="sp-tooltip">
-          <strong>Soil Moisture:</strong> {hasData ? `${pct.toFixed(1)} %` : 'Unavailable'} — Simulated substrate range 20–80%. Monitoring only in receiver.py.
+          <strong>{t('sensors.soilMoisture')}:</strong> {hasData ? `${pct.toFixed(1)} %` : t('status.unavailable')} — {t('charts.soilTooltip')}
         </div>
       )}
     </div>
@@ -182,6 +185,7 @@ export function MoistureColumnGauge({ value, hasData }) {
  * Horizontal Illuminance Spectrum Bar for BH1750 Light Sensor.
  */
 export function LightSpectrumBar({ value, hasData }) {
+  const { t } = useLanguage();
   const [hovered, setHovered] = useState(false);
   const maxLux = 3500;
   const lux = hasData && typeof value === 'number' ? clamp(value, 0, maxLux) : 0;
@@ -193,7 +197,7 @@ export function LightSpectrumBar({ value, hasData }) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <div className="sp-lux-track" role="img" aria-label={`Light intensity ${Math.round(lux)} lux`}>
+      <div className="sp-lux-track" role="img" aria-label={`${t('sensors.lightIntensity')} ${Math.round(lux)} lux`}>
         <div className="sp-lux-fill" style={{ width: `${pct}%` }} />
       </div>
       <div className="sp-lux-ticks">
@@ -205,7 +209,7 @@ export function LightSpectrumBar({ value, hasData }) {
       </div>
       {hovered && (
         <div className="sp-tooltip">
-          <strong>BH1750 Illuminance:</strong> {hasData ? `${Math.round(lux)} lux` : 'Unavailable'} — Simulated daylight range 500–3000 lux (monitoring only).
+          <strong>{t('sensors.lightBh1750')}:</strong> {hasData ? `${Math.round(lux)} lux` : t('status.unavailable')} — {t('charts.luxTooltip')}
         </div>
       )}
     </div>
@@ -228,6 +232,7 @@ export function HistoryLineChart({
   height = 178,
   wide = false,
 }) {
+  const { t } = useLanguage();
   const [hoverIdx, setHoverIdx] = useState(null);
   const gradId = useId();
 
@@ -263,7 +268,7 @@ export function HistoryLineChart({
   if (connectionState === 'disconnected') {
     return (
       <div className="sp-chart-empty is-lost">
-        CONNECTION LOST — HISTORICAL SERIES CLEARED
+        {t('charts.connLostHistory')}
       </div>
     );
   }
@@ -271,7 +276,7 @@ export function HistoryLineChart({
   if (coords.length === 0) {
     return (
       <div className="sp-chart-empty">
-        WAITING FOR LIVE DATABASE READINGS...
+        {t('charts.waitingDb')}
       </div>
     );
   }
@@ -405,6 +410,7 @@ export function HistoryLineChart({
  * Animated Emerald Exhaust Fan Schematic matching the 7-blade impeller in the 3D GLB model.
  */
 export function FanSchematicVisual({ fanStatus = 'OFF', temperature, fanControlActive }) {
+  const { t } = useLanguage();
   const isOn = fanStatus === 'ON';
   const bladeAngles = [0, 51.4, 102.8, 154.3, 205.7, 257.1, 308.6];
 
@@ -452,9 +458,9 @@ export function FanSchematicVisual({ fanStatus = 'OFF', temperature, fanControlA
 
       <div className="sp-fan-readout">
         <div className="sp-fan-status-line">
-          <span className={`sp-fan-badge ${isOn ? 'is-on' : 'is-off'}`}>{fanStatus}</span>
+          <span className={`sp-fan-badge ${isOn ? 'is-on' : 'is-off'}`}>{isOn ? t('status.on') : t('status.off')}</span>
           <span className="sp-fan-label">
-            {isOn ? 'Ventilation Active' : 'Ventilation Standby'}
+            {isOn ? t('charts.ventActive') : t('charts.ventStandby')}
           </span>
         </div>
       </div>
@@ -466,16 +472,17 @@ export function FanSchematicVisual({ fanStatus = 'OFF', temperature, fanControlA
  * Colourful Interactive Hysteresis Automation State Diagram for Section 5.
  */
 export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActive, connectionState }) {
+  const { t } = useLanguage();
   const [previewMode, setPreviewMode] = useState(false);
   const [probeTemp, setProbeTemp] = useState(30.0);
   const [probeFan, setProbeFan] = useState('OFF');
 
   const handleProbeChange = (nextVal) => {
-    const t = Number(nextVal);
-    setProbeTemp(t);
-    if (t >= 32) {
+    const numT = Number(nextVal);
+    setProbeTemp(numT);
+    if (numT >= 32) {
       setProbeFan('ON');
-    } else if (t <= 28) {
+    } else if (numT <= 28) {
       setProbeFan('OFF');
     }
   };
@@ -487,6 +494,7 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
       : null;
 
   const activeFan = previewMode ? probeFan : liveFanStatus;
+  const localizedActiveFan = activeFan === 'ON' ? t('status.on') : t('status.off');
   const inHoldBand = activeTemp !== null && activeTemp > 28 && activeTemp < 32;
 
   const minScale = 24;
@@ -499,19 +507,19 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
       {/* Pipeline */}
       <div className="sp-ctrl-flow">
         <div className="sp-ctrl-chip is-coral">
-          <span className="sp-ctrl-idx">01</span> SHT31 Temp Input
+          <span className="sp-ctrl-idx">01</span> {t('charts.step1')}
         </div>
         <span className="sp-ctrl-arrow">→</span>
         <div className="sp-ctrl-chip">
-          <span className="sp-ctrl-idx">02</span> 60s Arming Check
+          <span className="sp-ctrl-idx">02</span> {t('charts.step2')}
         </div>
         <span className="sp-ctrl-arrow">→</span>
         <div className="sp-ctrl-chip is-amber">
-          <span className="sp-ctrl-idx">03</span> Hysteresis Logic
+          <span className="sp-ctrl-idx">03</span> {t('charts.step3')}
         </div>
         <span className="sp-ctrl-arrow">→</span>
         <div className={`sp-ctrl-chip is-outcome ${activeFan === 'ON' ? 'is-on' : 'is-off'}`}>
-          <span className="sp-ctrl-idx">04</span> 3D &amp; Exhaust Fan: {activeFan}
+          <span className="sp-ctrl-idx">04</span> {t('charts.step4', { state: localizedActiveFan })}
         </div>
       </div>
 
@@ -522,30 +530,33 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
             className={`sp-tab-btn ${!previewMode ? 'is-active' : ''}`}
             onClick={() => setPreviewMode(false)}
           >
-            Live Backend State
+            {t('charts.liveBackendState')}
           </button>
           <button
             type="button"
             className={`sp-tab-btn ${previewMode ? 'is-active' : ''}`}
             onClick={() => setPreviewMode(true)}
           >
-            Interactive Threshold Explorer
+            {t('charts.interactiveExplorer')}
           </button>
         </div>
 
         <span className="sp-hyst-readout">
           {previewMode
-            ? `Probe: ${probeTemp.toFixed(1)} °C → Fan ${activeFan}`
+            ? t('charts.probeReadout', { temp: probeTemp.toFixed(1), state: localizedActiveFan })
             : connectionState === 'connected' && activeTemp !== null
-              ? `${fanControlActive ? 'Auto Active' : 'Arming (<60s)'} · ${activeTemp.toFixed(2)} °C → Fan ${activeFan}`
-              : 'Waiting for Live Reading'}
+              ? t(fanControlActive ? 'charts.autoActiveReadout' : 'charts.armingReadout', {
+                  temp: activeTemp.toFixed(2),
+                  state: localizedActiveFan,
+                })
+              : t('charts.waitingLive')}
         </span>
       </div>
 
       {previewMode && (
         <div className="sp-probe-box">
           <label htmlFor="sp-hyst-probe" className="sp-probe-lbl">
-            Probe Temperature: <strong>{probeTemp.toFixed(1)} °C</strong>
+            {t('charts.probeLabel')} <strong>{probeTemp.toFixed(1)} °C</strong>
           </label>
           <input
             id="sp-hyst-probe"
@@ -558,7 +569,7 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
             className="sp-range"
           />
           <span className="sp-probe-hint">
-            Cross 32 °C to trigger Fan ON, then slide down to 28 °C to trigger OFF.
+            {t('charts.probeHint')}
           </span>
         </div>
       )}
@@ -567,13 +578,13 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
       <div className="sp-spectrum-wrap">
         <div className="sp-spectrum-bar">
           <div className="sp-zone is-blue" style={{ width: '25%' }}>
-            ≤ 28 °C · FAN OFF
+            {t('charts.zoneOff')}
           </div>
           <div className="sp-zone is-amber" style={{ width: '25%' }}>
-            28–32 °C · HOLD STATE
+            {t('charts.zoneHold')}
           </div>
           <div className="sp-zone is-coral" style={{ width: '50%' }}>
-            ≥ 32 °C · FAN ON
+            {t('charts.zoneOn')}
           </div>
           {tempPct !== null && (
             <div className="sp-temp-pin" style={{ left: `${tempPct}%` }}>
@@ -583,8 +594,8 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
         </div>
         <div className="sp-spectrum-ticks">
           <span>24 °C</span>
-          <span>28 °C (OFF Threshold)</span>
-          <span>32 °C (ON Threshold)</span>
+          <span>{t('charts.offThreshold')}</span>
+          <span>{t('charts.onThreshold')}</span>
           <span>40 °C</span>
         </div>
       </div>
@@ -611,10 +622,10 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
           strokeWidth="2"
         />
         <text x="133" y="82" textAnchor="middle" className="sp-fsm-title" fill={activeFan === 'OFF' ? '#FFFFFF' : '#202820'}>
-          FAN OFF
+          {t('charts.fanOffTitle')}
         </text>
         <text x="133" y="105" textAnchor="middle" className="sp-fsm-sub" fill={activeFan === 'OFF' ? '#C7CEC7' : '#737B73'}>
-          Blades Stopped
+          {t('charts.bladesStopped')}
         </text>
 
         <rect
@@ -628,20 +639,20 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
           strokeWidth="2"
         />
         <text x="547" y="82" textAnchor="middle" className="sp-fsm-title" fill={activeFan === 'ON' ? '#FFFFFF' : '#237A45'}>
-          FAN ON
+          {t('charts.fanOnTitle')}
         </text>
         <text x="547" y="105" textAnchor="middle" className="sp-fsm-sub" fill={activeFan === 'ON' ? '#EBF9F2' : '#737B73'}>
-          Active Cooling
+          {t('charts.activeCooling')}
         </text>
 
         <path d="M 226 66 Q 340 18 452 66" fill="none" stroke="#16A66A" strokeWidth="2.4" markerEnd="url(#sp-arr-em)" />
         <text x="340" y="32" textAnchor="middle" fill="#237A45" className="sp-fsm-edge">
-          Temperature ≥ 32 °C → Turn ON
+          {t('charts.turnOnEdge')}
         </text>
 
         <path d="M 454 110 Q 340 158 228 110" fill="none" stroke="#3985E8" strokeWidth="2.4" markerEnd="url(#sp-arr-co)" />
         <text x="340" y="156" textAnchor="middle" fill="#2A6AC2" className="sp-fsm-edge">
-          Temperature ≤ 28 °C → Turn OFF
+          {t('charts.turnOffEdge')}
         </text>
 
         <rect
@@ -655,7 +666,7 @@ export function HysteresisStateDiagram({ liveTemp, liveFanStatus, fanControlActi
           strokeWidth="1.6"
         />
         <text x="340" y="93" textAnchor="middle" fill="#202820" className="sp-fsm-hold">
-          28–32 °C: HOLD {activeFan}
+          {t('charts.holdEdge', { state: localizedActiveFan })}
         </text>
       </svg>
     </div>
@@ -737,6 +748,7 @@ export function RevenueBarChart({
   netProfit,
   showHistoricalOverlay,
 }) {
+  const { t } = useLanguage();
   const [hoveredKey, setHoveredKey] = useState(null);
   const gradIdGross = useId();
   const gradIdExp = useId();
@@ -745,33 +757,33 @@ export function RevenueBarChart({
   const bars = [
     {
       key: 'gross',
-      label: 'GROSS REVENUE',
+      label: t('charts.revGross'),
       value: grossRevenue,
       histValue: 90000,
       color: '#237A45',
       colorTop: '#2D9B58',
       grad: gradIdGross,
-      note: 'Expected yield × Selling price (User Estimate)',
+      note: t('charts.revGross'),
     },
     {
       key: 'expenses',
-      label: 'EXPENSES',
+      label: t('charts.revExpenses'),
       value: expenses,
       histValue: 5425,
       color: '#E84B87',
       colorTop: '#F06A9D',
       grad: gradIdExp,
-      note: 'User-entered total cultivation cost',
+      note: t('charts.revExpenses'),
     },
     {
       key: 'net',
-      label: 'EST. NET INCOME',
+      label: t('charts.revNet'),
       value: netProfit,
       histValue: 84575,
       color: netProfit >= 0 ? '#16A66A' : '#C43868',
       colorTop: netProfit >= 0 ? '#2AC182' : '#E84B87',
       grad: gradIdNet,
-      note: 'Gross revenue − Expenses (Projected Estimate)',
+      note: t('charts.revNet'),
     },
   ];
 
@@ -798,13 +810,13 @@ export function RevenueBarChart({
   return (
     <div className="sp-rev-chart-wrap" onMouseLeave={() => setHoveredKey(null)}>
       <div className="sp-chart-head">
-        <span className="sp-chart-title">REVENUE VS EXPENSES BREAKDOWN (₹)</span>
+        <span className="sp-chart-title">{t('charts.revTitle')}</span>
         <span className="sp-chart-live-read">
           {activeBar
             ? `${activeBar.label}: ₹${Math.round(activeBar.value).toLocaleString('en-IN')}`
             : showHistoricalOverlay
-              ? 'Coloured: User Estimate · Outlined: TNAU 1-Acre Case'
-              : 'Hover bar for ₹ breakdown'}
+              ? t('charts.revOverlayPrompt')
+              : t('charts.revHoverPrompt')}
         </span>
       </div>
 

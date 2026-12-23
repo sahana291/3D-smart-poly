@@ -1,0 +1,657 @@
+{
+  "extracted_at_utc": "2026-12-20T16:10:51.320526+00:00",
+  "total_workspace_files_cataloged": 130,
+  "code_and_config_files_analyzed": 89,
+  "files": [
+    {
+      "path": ".env",
+      "category": "local_runtime_excluded_from_secrets",
+      "size_bytes": 180
+    },
+    {
+      "path": ".env.example",
+      "category": "asset",
+      "size_bytes": 2120
+    },
+    {
+      "path": ".gitignore",
+      "category": "asset",
+      "size_bytes": 384
+    },
+    {
+      "path": ".streamlit/credentials.toml",
+      "category": "asset",
+      "size_bytes": 23
+    },
+    {
+      "path": "backend/__init__.py",
+      "category": "backend_python",
+      "size_bytes": 35
+    },
+    {
+      "path": "backend/api.py",
+      "category": "backend_python",
+      "size_bytes": 59910
+    },
+    {
+      "path": "backend/backup_db.py",
+      "category": "backend_python",
+      "size_bytes": 948
+    },
+    {
+      "path": "backend/database.py",
+      "category": "backend_python",
+      "size_bytes": 46138
+    },
+    {
+      "path": "backend/esp32_receiver.py",
+      "category": "backend_python",
+      "size_bytes": 1895
+    },
+    {
+      "path": "backend/growth_simulator.py",
+      "category": "backend_python",
+      "size_bytes": 4090
+    },
+    {
+      "path": "backend/migrate_sqlite_to_postgres.py",
+      "category": "backend_python",
+      "size_bytes": 14174
+    },
+    {
+      "path": "backend/receiver.py",
+      "category": "backend_python",
+      "size_bytes": 1686
+    },
+    {
+      "path": "backend/sensor_simulator.py",
+      "category": "backend_python",
+      "size_bytes": 446
+    },
+    {
+      "path": "backend/simulation_runner.py",
+      "category": "backend_python",
+      "size_bytes": 4342
+    },
+    {
+      "path": "backend/smartpoly_assistant.py",
+      "category": "backend_python",
+      "size_bytes": 71136
+    },
+    {
+      "path": "backend/smartpoly_kb.py",
+      "category": "backend_python",
+      "size_bytes": 46793
+    },
+    {
+      "path": "dashboard/app.py",
+      "category": "streamlit_dashboard",
+      "size_bytes": 7445
+    },
+    {
+      "path": "deploy/nginx.conf",
+      "category": "deployment_config",
+      "size_bytes": 2092
+    },
+    {
+      "path": "hardware/esp8266_smartpoly_fan/esp8266_smartpoly_fan.ino",
+      "category": "esp8266_firmware",
+      "size_bytes": 7695
+    },
+    {
+      "path": "index.html",
+      "category": "asset",
+      "size_bytes": 1161
+    },
+    {
+      "path": "ml/calibration.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 10483
+    },
+    {
+      "path": "ml/data/tulsi_environmental_dataset.csv",
+      "category": "ml_research_advisory",
+      "size_bytes": 4146
+    },
+    {
+      "path": "ml/data/tulsi_field_observations_schema.json",
+      "category": "ml_research_advisory",
+      "size_bytes": 3188
+    },
+    {
+      "path": "ml/data/tulsi_field_observations_template.csv",
+      "category": "ml_research_advisory",
+      "size_bytes": 350
+    },
+    {
+      "path": "ml/dataset_builder.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 9179
+    },
+    {
+      "path": "ml/evaluation_report.md",
+      "category": "ml_research_advisory",
+      "size_bytes": 2557
+    },
+    {
+      "path": "ml/fan_control/dataset/synthetic_fan_dataset.csv",
+      "category": "ml_fan_control",
+      "size_bytes": 236296
+    },
+    {
+      "path": "ml/fan_control/evaluate_model.py",
+      "category": "ml_fan_control",
+      "size_bytes": 5794
+    },
+    {
+      "path": "ml/fan_control/evaluation_report.md",
+      "category": "ml_fan_control",
+      "size_bytes": 1219
+    },
+    {
+      "path": "ml/fan_control/feature_config.py",
+      "category": "ml_fan_control",
+      "size_bytes": 4071
+    },
+    {
+      "path": "ml/fan_control/feature_importance_report.md",
+      "category": "ml_fan_control",
+      "size_bytes": 702
+    },
+    {
+      "path": "ml/fan_control/generate_dataset.py",
+      "category": "ml_fan_control",
+      "size_bytes": 5416
+    },
+    {
+      "path": "ml/fan_control/models/random_forest_fan_model.joblib",
+      "category": "ml_fan_control",
+      "size_bytes": 1614851
+    },
+    {
+      "path": "ml/fan_control/models/random_forest_fan_trees.json",
+      "category": "ml_fan_control",
+      "size_bytes": 798534
+    },
+    {
+      "path": "ml/fan_control/models/training_metadata.json",
+      "category": "ml_fan_control",
+      "size_bytes": 535
+    },
+    {
+      "path": "ml/fan_control/predict.py",
+      "category": "ml_fan_control",
+      "size_bytes": 8085
+    },
+    {
+      "path": "ml/fan_control/README.md",
+      "category": "ml_fan_control",
+      "size_bytes": 1304
+    },
+    {
+      "path": "ml/fan_control/requirements.txt",
+      "category": "ml_fan_control",
+      "size_bytes": 75
+    },
+    {
+      "path": "ml/fan_control/tests/test_predictive_fan_control.py",
+      "category": "ml_fan_control",
+      "size_bytes": 10310
+    },
+    {
+      "path": "ml/fan_control/train_model.py",
+      "category": "ml_fan_control",
+      "size_bytes": 7186
+    },
+    {
+      "path": "ml/field_schema.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 8288
+    },
+    {
+      "path": "ml/INTEGRATION_PLAN.md",
+      "category": "ml_research_advisory",
+      "size_bytes": 1638
+    },
+    {
+      "path": "ml/predict.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 2946
+    },
+    {
+      "path": "ml/preprocess.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 3687
+    },
+    {
+      "path": "ml/research_advisory.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 17060
+    },
+    {
+      "path": "ml/tests/test_ml_audit_fixes.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 14242
+    },
+    {
+      "path": "ml/train.py",
+      "category": "ml_research_advisory",
+      "size_bytes": 4329
+    },
+    {
+      "path": "package-lock.json",
+      "category": "asset",
+      "size_bytes": 88626
+    },
+    {
+      "path": "package.json",
+      "category": "asset",
+      "size_bytes": 464
+    },
+    {
+      "path": "public/_headers",
+      "category": "deployment_config",
+      "size_bytes": 693
+    },
+    {
+      "path": "public/images/crops/aloe_vera.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1023026
+    },
+    {
+      "path": "public/images/crops/amaranthus.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 69939
+    },
+    {
+      "path": "public/images/crops/banana.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1004956
+    },
+    {
+      "path": "public/images/crops/beans.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1023369
+    },
+    {
+      "path": "public/images/crops/bitter_gourd.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1039967
+    },
+    {
+      "path": "public/images/crops/bottle_gourd.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 926611
+    },
+    {
+      "path": "public/images/crops/brinjal.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 913453
+    },
+    {
+      "path": "public/images/crops/capsicum.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1047120
+    },
+    {
+      "path": "public/images/crops/carrot.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1229876
+    },
+    {
+      "path": "public/images/crops/chilli.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 829910
+    },
+    {
+      "path": "public/images/crops/coriander.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1082990
+    },
+    {
+      "path": "public/images/crops/cucumber.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 901594
+    },
+    {
+      "path": "public/images/crops/curry_leaves.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 848698
+    },
+    {
+      "path": "public/images/crops/custom-crop.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 934385
+    },
+    {
+      "path": "public/images/crops/fenugreek.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 1051769
+    },
+    {
+      "path": "public/images/crops/finger_millet.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 49149
+    },
+    {
+      "path": "public/images/crops/ginger.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 105570
+    },
+    {
+      "path": "public/images/crops/groundnut.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 69373
+    },
+    {
+      "path": "public/images/crops/guava.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 20923
+    },
+    {
+      "path": "public/images/crops/hibiscus.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 24599
+    },
+    {
+      "path": "public/images/crops/jasmine.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 17289
+    },
+    {
+      "path": "public/images/crops/maize.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 49503
+    },
+    {
+      "path": "public/images/crops/mango.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 20859
+    },
+    {
+      "path": "public/images/crops/marigold.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 87645
+    },
+    {
+      "path": "public/images/crops/mint.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 990762
+    },
+    {
+      "path": "public/images/crops/okra.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 885260
+    },
+    {
+      "path": "public/images/crops/papaya.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 72654
+    },
+    {
+      "path": "public/images/crops/pearl_millet.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 52057
+    },
+    {
+      "path": "public/images/crops/rose.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 874677
+    },
+    {
+      "path": "public/images/crops/sorghum.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 69074
+    },
+    {
+      "path": "public/images/crops/spinach.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 993665
+    },
+    {
+      "path": "public/images/crops/strawberry.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 25225
+    },
+    {
+      "path": "public/images/crops/tomato.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 903159
+    },
+    {
+      "path": "public/images/crops/tulsi.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 667404
+    },
+    {
+      "path": "public/images/crops/turmeric.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 36559
+    },
+    {
+      "path": "public/images/crops/watermelon.jpg",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 72411
+    },
+    {
+      "path": "public/models/flowerVase.glb",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 8464412
+    },
+    {
+      "path": "public/models/flowerVaseclosed.glb",
+      "category": "visual_or_3d_asset",
+      "size_bytes": 8464460
+    },
+    {
+      "path": "README.md",
+      "category": "asset",
+      "size_bytes": 15
+    },
+    {
+      "path": "render.yaml",
+      "category": "deployment_config",
+      "size_bytes": 1187
+    },
+    {
+      "path": "requirements-ml.txt",
+      "category": "asset",
+      "size_bytes": 251
+    },
+    {
+      "path": "requirements.txt",
+      "category": "asset",
+      "size_bytes": 342
+    },
+    {
+      "path": "smartpoly.db",
+      "category": "local_runtime_excluded_from_secrets",
+      "size_bytes": 1269760
+    },
+    {
+      "path": "smartpoly_pre_supabase_backup.db",
+      "category": "local_runtime_excluded_from_secrets",
+      "size_bytes": 1032192
+    },
+    {
+      "path": "src/App.css",
+      "category": "frontend_react_threejs",
+      "size_bytes": 115862
+    },
+    {
+      "path": "src/App.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 9989
+    },
+    {
+      "path": "src/components/AdminResetControl.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 2768
+    },
+    {
+      "path": "src/components/BlenderGreenhouseViewer.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 13160
+    },
+    {
+      "path": "src/components/canopy/CanopyOverviewKpis.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 3775
+    },
+    {
+      "path": "src/components/canopy/CanopyTemperatureCard.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 8736
+    },
+    {
+      "path": "src/components/farmingIntelligence/CropCultivationGuide.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 20155
+    },
+    {
+      "path": "src/components/farmingIntelligence/CropThumbnail.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 4621
+    },
+    {
+      "path": "src/components/farmingIntelligence/InvestmentProfitEstimator.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 15191
+    },
+    {
+      "path": "src/components/farmingIntelligence/SeasonalSoilAdvisor.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 15734
+    },
+    {
+      "path": "src/components/Greenhouse3D.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 14152
+    },
+    {
+      "path": "src/components/PlantStressMonitor.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 16367
+    },
+    {
+      "path": "src/components/PredictiveFanControl.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 6944
+    },
+    {
+      "path": "src/components/rose/ProceduralRosePlant.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 12054
+    },
+    {
+      "path": "src/components/rose/RoseGreenhouse3D.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 14756
+    },
+    {
+      "path": "src/components/rose/RoseSceneModel.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 11183
+    },
+    {
+      "path": "src/components/rose/RoseTelemetryPanel.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 7401
+    },
+    {
+      "path": "src/components/rose/RoseVisuals.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 18013
+    },
+    {
+      "path": "src/components/visuals/TelemetryCharts.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 31129
+    },
+    {
+      "path": "src/config/greenhouseMapping.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 969
+    },
+    {
+      "path": "src/data/extendedCropsDataset.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 1262
+    },
+    {
+      "path": "src/data/farmingIntelligenceData.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 106962
+    },
+    {
+      "path": "src/hooks/useSensorTelemetry.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 20045
+    },
+    {
+      "path": "src/main.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 237
+    },
+    {
+      "path": "src/pages/AiFarmingIntelligencePage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 3909
+    },
+    {
+      "path": "src/pages/AnalyticsPage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 17152
+    },
+    {
+      "path": "src/pages/AssistantPage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 10076
+    },
+    {
+      "path": "src/pages/EconomicsPage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 11889
+    },
+    {
+      "path": "src/pages/RosePage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 262
+    },
+    {
+      "path": "src/pages/StressAndFanPage.jsx",
+      "category": "frontend_react_threejs",
+      "size_bytes": 975
+    },
+    {
+      "path": "src/utils/farmingDecisionEngine.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 5039
+    },
+    {
+      "path": "src/utils/glbInspector.js",
+      "category": "frontend_react_threejs",
+      "size_bytes": 3591
+    },
+    {
+      "path": "tests/security_test.py",
+      "category": "automated_tests",
+      "size_bytes": 44474
+    },
+    {
+      "path": "tests/test_smartpoly_assistant.py",
+      "category": "automated_tests",
+      "size_bytes": 19148
+    },
+    {
+      "path": "tests/test_weather_endpoint.py",
+      "category": "automated_tests",
+      "size_bytes": 8968
+    },
+    {
+      "path": "vite.config.js",
+      "category": "deployment_config",
+      "size_bytes": 713
+    }
+  ]
+}

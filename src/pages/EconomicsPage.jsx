@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RevenueBarChart } from '../components/visuals/TelemetryCharts';
 import { RoseEconomicsChart } from '../components/rose/RoseVisuals';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const LIVE_MANDI_CROPS = [
   { id: 'tomato', label: 'Tomato' },
@@ -53,6 +54,7 @@ const AGRICULTURAL_SOURCES = [
 ];
 
 export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
+  const { t } = useLanguage();
   const isRose = crop === 'rose';
   const fetchMarketPrice = telemetry?.fetchMarketPrice;
 
@@ -79,14 +81,14 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
   const mandiOk = mandiData?.status === 'OK' && mandiData.records?.length > 0;
 
   return (
-    <main className="canopy-subpage" aria-label="Cultivation Economics Overview">
+    <main className="canopy-subpage" aria-label={isRose ? t('economics.roseTitle') : t('economics.tulsiTitle')}>
       <div className="sp-container">
         <div className="canopy-page-head">
           <div>
             <span className="sp-eyebrow">
-              {isRose ? 'ROSE · 1-ACRE BENCHMARK & LIVE MANDI' : 'TULSI · 1-ACRE BENCHMARK & LIVE MANDI'}
+              {isRose ? t('economics.roseEyebrow') : t('economics.tulsiEyebrow')}
             </span>
-            <h1 className="canopy-sub-h1">{isRose ? 'Rose Economics' : 'Tulsi Economics'}</h1>
+            <h1 className="canopy-sub-h1">{isRose ? t('economics.roseTitle') : t('economics.tulsiTitle')}</h1>
           </div>
         </div>
 
@@ -94,11 +96,11 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
         <section className="sp-panel">
           <div className="sp-panel-head">
             <div>
-              <h2 className="sp-h3">Live Government Mandi Prices (Agmarknet / data.gov.in)</h2>
+              <h2 className="sp-h3">{t('economics.mandiTitle')}</h2>
               <span className="sp-panel-meta">
                 {mandiOk
-                  ? `${mandiData.commodity} · ${mandiData.scope || mandiState}`
-                  : mandiData?.message || 'Daily wholesale modal prices in ₹/kg'}
+                  ? `${mandiData.commodity} · ${mandiData.scope || (t(`farming.options.states.${mandiState}`) || mandiState)}`
+                  : mandiData?.message || t('economics.mandiSubDefault')}
               </span>
             </div>
 
@@ -123,7 +125,7 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
               >
                 {['Tamil Nadu', 'Karnataka', 'Kerala', 'Andhra Pradesh', 'Maharashtra'].map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {t(`farming.options.states.${st}`) || st}
                   </option>
                 ))}
               </select>
@@ -133,7 +135,7 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
                 onClick={() => loadMandi(mandiCrop, mandiState)}
                 disabled={loadingMandi}
               >
-                {loadingMandi ? 'Syncing...' : 'Sync Mandi'}
+                {loadingMandi ? t('status.syncing') : t('economics.syncMandi')}
               </button>
             </div>
           </div>
@@ -141,9 +143,9 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
           {mandiOk ? (
             <div className="afi-govt-strip">
               <div className="afi-govt-avg">
-                <span>LIVE AVG MODAL RATE ({mandiData.commodity.toUpperCase()})</span>
+                <span>{t('economics.liveAvgRate', { commodity: mandiData.commodity.toUpperCase() })}</span>
                 <strong>₹{mandiData.average_modal_price_per_kg} / kg</strong>
-                <small>{mandiData.records[0]?.arrival_date || 'Latest mandi arrival'}</small>
+                <small>{mandiData.records[0]?.arrival_date || t('economics.latestArrival')}</small>
               </div>
               <div className="afi-govt-markets">
                 {mandiData.records.slice(0, 4).map((rec, i) => (
@@ -157,17 +159,17 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
           ) : (
             <div className="afi-govt-links-bar">
               <div className="afi-govt-msg">
-                <strong>Mandi Feed Status:</strong>{' '}
+                <strong>{t('economics.feedStatusLabel')}</strong>{' '}
                 {mandiData?.configured
-                  ? mandiData?.message || 'No live mandi upload found right now from data.gov.in.'
-                  : 'Waiting for backend SMARTPOLY_GOV_MARKET_API_KEY configuration.'}
+                  ? mandiData?.message || t('economics.noUploadMsg')
+                  : t('economics.keyMissingMsg')}
               </div>
               <div className="afi-govt-portals">
                 <a href="https://agmarknet.gov.in/" target="_blank" rel="noreferrer" className="afi-btn-terracotta-ghost">
-                  Agmarknet Portal ↗
+                  {t('economics.agmarknetPortal')}
                 </a>
                 <a href="https://enam.gov.in/web/dashboard/trade-data" target="_blank" rel="noreferrer" className="afi-btn-terracotta-ghost">
-                  e-NAM Portal ↗
+                  {t('economics.enamPortal')}
                 </a>
               </div>
             </div>
@@ -179,48 +181,48 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
             <div className="sp-panel sp-econ-left">
               <div className="sp-panel-head">
                 <div>
-                  <h2 className="sp-h3">Sample 1-Acre Tulsi Economics</h2>
-                  <span className="sp-panel-meta">Published TNAU 1-acre reference</span>
+                  <h2 className="sp-h3">{t('economics.tulsiSampleTitle')}</h2>
+                  <span className="sp-panel-meta">{t('economics.tulsiSampleSub')}</span>
                 </div>
-                <span className="sp-badge-tone is-green">TULSI · 1 ACRE</span>
+                <span className="sp-badge-tone is-green">{t('economics.tulsiBadge')}</span>
               </div>
 
               <div className="sp-econ-kpis">
                 <div className="sp-econ-kpi is-green">
-                  <span className="sp-econ-lbl">GROSS REVENUE</span>
+                  <span className="sp-econ-lbl">{t('economics.grossRev')}</span>
                   <span className="sp-econ-num">₹90,000</span>
-                  <span className="sp-econ-sub">15,000 kg × ₹6 / kg</span>
+                  <span className="sp-econ-sub">{t('economics.tulsiGrossSub')}</span>
                 </div>
 
                 <div className="sp-econ-kpi is-coral">
-                  <span className="sp-econ-lbl">EXPENSES</span>
+                  <span className="sp-econ-lbl">{t('economics.expenses')}</span>
                   <span className="sp-econ-num">₹5,425</span>
-                  <span className="sp-econ-sub">Reported annual cost</span>
+                  <span className="sp-econ-sub">{t('economics.tulsiExpSub')}</span>
                 </div>
 
                 <div className="sp-econ-kpi is-emerald">
-                  <span className="sp-econ-lbl">NET INCOME</span>
+                  <span className="sp-econ-lbl">{t('economics.netIncome')}</span>
                   <span className="sp-econ-num">₹84,575</span>
-                  <span className="sp-econ-sub">15,000 kg / acre / yr</span>
+                  <span className="sp-econ-sub">{t('economics.tulsiNetSub')}</span>
                 </div>
               </div>
 
               <div className="sp-sample-ledger">
                 <div className="sp-sample-row">
-                  <span>Average Field Yield (TNAU)</span>
-                  <strong>10,000 – 20,000 kg / ha / year</strong>
+                  <span>{t('economics.avgFieldYield')}</span>
+                  <strong>{t('economics.avgFieldYieldVal')}</strong>
                 </div>
                 <div className="sp-sample-row">
-                  <span>Harvest Window</span>
-                  <strong>~90 days · Ratoon every ~65–75 days</strong>
+                  <span>{t('economics.harvestWindow')}</span>
+                  <strong>{t('economics.harvestWindowVal')}</strong>
                 </div>
               </div>
             </div>
 
             <div className="sp-panel sp-econ-right">
               <div className="sp-panel-head">
-                <h3 className="sp-h3">Tulsi Revenue vs Expenses</h3>
-                <span className="sp-badge-tone is-green">TNAU SAMPLE</span>
+                <h3 className="sp-h3">{t('economics.tulsiChartTitle')}</h3>
+                <span className="sp-badge-tone is-green">{t('economics.tnauSampleTag')}</span>
               </div>
 
               <RevenueBarChart
@@ -236,32 +238,32 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
             <div className="sp-panel sp-econ-left">
               <div className="sp-panel-head">
                 <div>
-                  <h2 className="sp-h3">Sample 1-Acre Rose Comparison</h2>
-                  <span className="sp-panel-meta">Open-field vs protected polyhouse</span>
+                  <h2 className="sp-h3">{t('economics.roseSampleTitle')}</h2>
+                  <span className="sp-panel-meta">{t('economics.roseSampleSub')}</span>
                 </div>
-                <span className="sp-badge-tone is-green">ROSE · 1 ACRE</span>
+                <span className="sp-badge-tone is-green">{t('economics.roseBadge')}</span>
               </div>
 
               <div className="rp-econ-compare-kpis">
                 <div className="rp-econ-col-kpi is-blue">
-                  <span className="sp-econ-lbl">OPEN-FIELD ANNUAL NET</span>
+                  <span className="sp-econ-lbl">{t('economics.roseOpenNet')}</span>
                   <span className="sp-econ-num">₹2.80 L</span>
-                  <span className="sp-econ-sub">Setup ₹1.50 L · Gross ₹4.00 L</span>
+                  <span className="sp-econ-sub">{t('economics.roseOpenSub')}</span>
                 </div>
                 <div className="rp-econ-col-kpi is-emerald">
-                  <span className="sp-econ-lbl">POLYHOUSE ANNUAL NET</span>
+                  <span className="sp-econ-lbl">{t('economics.rosePolyNet')}</span>
                   <span className="sp-econ-num">₹16.10 L</span>
-                  <span className="sp-econ-sub">Setup ₹50.80 L · Gross ₹21.60 L</span>
+                  <span className="sp-econ-sub">{t('economics.rosePolySub')}</span>
                 </div>
               </div>
 
               <div className="sp-sample-ledger">
                 <div className="sp-sample-row">
-                  <span>Open-Field Yield &amp; Price</span>
+                  <span>{t('economics.roseOpenYieldLabel')}</span>
                   <strong>{SAMPLE_ROSE_ECONOMICS.openField.yieldLabel} · {SAMPLE_ROSE_ECONOMICS.openField.priceLabel}</strong>
                 </div>
                 <div className="sp-sample-row">
-                  <span>Polyhouse Yield &amp; Price</span>
+                  <span>{t('economics.rosePolyYieldLabel')}</span>
                   <strong>{SAMPLE_ROSE_ECONOMICS.polyhouse.yieldLabel} · {SAMPLE_ROSE_ECONOMICS.polyhouse.priceLabel}</strong>
                 </div>
               </div>
@@ -278,14 +280,14 @@ export default function EconomicsPage({ crop = 'tulsi', telemetry }) {
 
         <div className="sp-panel sp-table-panel">
           <div className="sp-panel-head">
-            <h3 className="sp-h3">Agricultural Reference Sources</h3>
+            <h3 className="sp-h3">{t('economics.sourcesTitle')}</h3>
           </div>
           <table className="sp-table">
             <thead>
               <tr>
-                <th>INSTITUTION</th>
-                <th>REFERENCE TITLE</th>
-                <th>PORTAL</th>
+                <th>{t('economics.thInst')}</th>
+                <th>{t('economics.thRef')}</th>
+                <th>{t('economics.thPortal')}</th>
               </tr>
             </thead>
             <tbody>

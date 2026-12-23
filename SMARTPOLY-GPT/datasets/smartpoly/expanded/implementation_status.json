@@ -1,0 +1,36 @@
+{
+  "extracted_at_utc": "2026-12-20T16:10:51.320526+00:00",
+  "implemented": [
+    "Python FastAPI REST backend (backend/api.py) with 13 routes, security headers, rate limits, and outermost CORS",
+    "Dual database adapter (backend/database.py): local SQLite WAL + production Supabase PostgreSQL connection pooling & retention pruning",
+    "2-second environmental sensor simulator (backend/simulation_runner.py) and 5-stage 15-minute accelerated growth model (backend/growth_simulator.py)",
+    "ESP8266 NodeMCU firmware (esp8266_smartpoly_fan.ino) with SHT31 (0x44), BH1750 (0x23), FC-28 (A0), active-low relay (D5), 15s hold, and offline safety hysteresis",
+    "Authoritative deterministic exhaust fan hysteresis (>=32 C ON, <=28 C OFF, hold between thresholds)",
+    "USB serial receiver (backend/esp32_receiver.py) for local wired bench telemetry",
+    "Tulsi 3D Blender GLB Digital Twin (flowerVaseclosed.glb & flowerVase.glb) with crossfade, fan blade spin, and plant growth scaling",
+    "Rose procedural 3D Digital Twin (ProceduralRosePlant.jsx) with growth scaling and bloom stages",
+    "Transparent research-referenced Plant Stress Monitor for Tulsi & Rose (ml/research_advisory.py & PlantStressMonitor.jsx)",
+    "AI Farming Intelligence with 35 crops across 6 categories (36 local .jpg assets), 15-section emoji-free guide, custom crop builder, auto month season, and BH1750 light matching",
+    "Live outdoor weather pipeline: Open-Meteo primary -> MET Norway fallback -> direct browser Open-Meteo fallback",
+    "Live Agmarknet / data.gov.in wholesale mandi price lookup and 1-acre TNAU/NHB Economics benchmarks",
+    "Zero-external-API multilingual SMARTPOLY AI Assistant (English/Tamil/Tanglish) grounded in verified KB & live backend data",
+    "Separate local Streamlit diagnostics dashboard (dashboard/app.py)",
+    "SQLite online backup (backend/backup_db.py) and SQLite-to-PostgreSQL migration script (backend/migrate_sqlite_to_postgres.py)"
+  ],
+  "experimental": [
+    "Multi-Parameter Predictive Fan Control Random Forest (RF-FAN-1.0.0) trained on 1,600 synthetic policy samples (EXPERIMENTAL_SYNTHETIC_DATA; requires real physical greenhouse trials)",
+    "Simulated 2-second telemetry readings (25-38 C, 45-85% RH, 500-3000 lux, 20-80% soil) marked PRELIMINARY / SIMULATION",
+    "15-minute accelerated 3D plant growth curve (marked ACCELERATED PLANT GROWTH SIMULATION; is_measured=false)"
+  ],
+  "planned_or_incomplete": [
+    "Biological Plant Stress Random Forest training (disabled intentionally in ml/train.py due to 0/11 multi-sensor overlap in genuine literature rows)",
+    "Physical gravimetric FC-28 potting-soil calibration curves on the 60x40 cm SMARTPOLY soil mix (ml/calibration.py protocol ready; empirical points uncollected)",
+    "Hardware BH1750 lux threshold calibration for Light Stress in HARDWARE mode (currently returns UNAVAILABLE until validated)",
+    "Genuine multi-sensor + visual plant observation field dataset collection (ml/data/tulsi_field_observations_template.csv)",
+    "ESP8266 ArduinoOTA over-the-air firmware updates (not implemented in esp8266_smartpoly_fan.ino)",
+    "ESP8266 LittleFS flash buffering and offline backlog synchronization (not implemented in esp8266_smartpoly_fan.ino)",
+    "Production TLS root CA / certificate verification in esp8266_smartpoly_fan.ino (currently calls client.setInsecure())",
+    "Non-blocking WiFi auto-reconnect inside ESP8266 loop()",
+    "Node.js / Express / MongoDB stack (not present in this codebase; backend is Python FastAPI + SQLite/PostgreSQL)"
+  ]
+}

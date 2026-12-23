@@ -18,10 +18,10 @@
   --green-primary: #22864b;
   --amber-muted: #c18b42;
 
-  --font-sans: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
-  --font-heading: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
-  --font-body: 'DM Sans', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'Plus Jakarta Sans', 'DM Sans', 'Noto Sans Tamil', sans-serif;
+  --font-heading: 'Plus Jakarta Sans', 'DM Sans', 'Noto Sans Tamil', sans-serif;
+  --font-body: 'DM Sans', 'Noto Sans Tamil', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Noto Sans Tamil', monospace;
 }
 
 *,
@@ -5087,6 +5087,77 @@ button {
   font-weight: 600;
   letter-spacing: 0.06em;
   color: #757c73;
+}
+
+.canopy-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.canopy-lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background-color: #eff1ea;
+  border: 1px solid #e4e7dd;
+}
+
+.canopy-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #555c54;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.canopy-lang-btn:hover {
+  color: #171c17;
+}
+
+.canopy-lang-btn.is-active {
+  background-color: #ffffff;
+  color: #171c17;
+  box-shadow: 0 1px 3px rgba(23, 28, 23, 0.08);
+}
+
+.canopy-lang-switch.is-compact .canopy-lang-btn {
+  padding: 5px 9px;
+  font-size: 11.5px;
+}
+
+.canopy-sidebar-foot .canopy-lang-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.canopy-sidebar-foot .canopy-lang-btn {
+  justify-content: center;
+  padding: 7px 6px;
+  font-size: 12px;
+}
+
+html[lang='ta'] body {
+  line-height: 1.62;
+}
+
+html[lang='ta'] .canopy-nav-text {
+  font-size: 13px;
 }
 
 .canopy-context-label strong {

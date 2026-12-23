@@ -1,44 +1,30 @@
 import React from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 
-const CROP_META = {
-  tulsi: {
-    name: 'Tulsi',
-    subtitle: 'Tulsi environmental stress overview across temperature, soil moisture, and light',
-    lowSummary: 'Greenhouse conditions are within a favorable range for Tulsi.',
-    optTempCenter: 26.5,
-  },
-  rose: {
-    name: 'Rose',
-    subtitle: 'Rose environmental stress overview across temperature, soil moisture, and light',
-    lowSummary: 'Greenhouse conditions are within a favorable range for Rose.',
-    optTempCenter: 20.0,
-  },
-};
-
-function getLevelConfig(cropName, lowSummary) {
+function getLevelConfig(cropName, lowSummary, t) {
   return {
     LOW: {
-      label: 'LOW',
+      label: t('stress.levels.LOW'),
       tone: 'low',
       summary: lowSummary,
       barColor: '#237A45',
     },
     MODERATE: {
-      label: 'MODERATE',
+      label: t('stress.levels.MODERATE'),
       tone: 'moderate',
-      summary: `One or more monitored readings sit near ${cropName} stress thresholds.`,
+      summary: t('stress.modSummary', { crop: cropName }),
       barColor: '#E6A23C',
     },
     HIGH: {
-      label: 'HIGH',
+      label: t('stress.levels.HIGH'),
       tone: 'high',
-      summary: 'Elevated stress conditions detected. Check cooling, watering, or light.',
+      summary: t('stress.highSummary'),
       barColor: '#D64545',
     },
     UNAVAILABLE: {
-      label: 'UNAVAILABLE',
+      label: t('stress.levels.UNAVAILABLE'),
       tone: 'unavailable',
-      summary: 'Stress assessment requires live temperature, moisture, and light inputs.',
+      summary: t('stress.unavailSummary'),
       barColor: '#B8BEB4',
     },
   };
@@ -244,7 +230,7 @@ function CategoryStatusGlyph({ level, levelConfig }) {
   );
 }
 
-function buildCategoryItems(advisory, sensorData, hasLiveSensor, isSimulated, cropKey, levelConfig) {
+function buildCategoryItems(advisory, sensorData, hasLiveSensor, isSimulated, cropKey, levelConfig, t) {
   const assessments = advisory?.assessments;
 
   const heatLevel = hasLiveSensor
@@ -267,37 +253,40 @@ function buildCategoryItems(advisory, sensorData, hasLiveSensor, isSimulated, cr
     : 'UNAVAILABLE';
 
   const heatReason = !hasLiveSensor || typeof sensorData?.temperature !== 'number'
-    ? 'Temperature reading unavailable'
+    ? t('stress.tempUnavailable')
     : `${sensorData.temperature.toFixed(1)} °C`;
 
   const waterReason = !hasLiveSensor || typeof sensorData?.soil_moisture !== 'number'
-    ? 'Soil moisture unavailable'
+    ? t('stress.soilUnavailable')
     : waterLevel === 'UNAVAILABLE'
-      ? 'Sensor calibration pending'
-      : `${sensorData.soil_moisture.toFixed(1)}% moisture`;
+      ? t('stress.calPending')
+      : t('stress.moistureSuffix', { val: sensorData.soil_moisture.toFixed(1) });
 
   const lightReason = !hasLiveSensor || typeof sensorData?.light_intensity !== 'number'
-    ? 'Light sensor unavailable'
+    ? t('stress.lightUnavailable')
     : lightLevel === 'UNAVAILABLE'
-      ? 'Sensor validation pending'
+      ? t('stress.valPending')
       : `${Math.round(sensorData.light_intensity)} lux`;
 
   const overallReason = overallLevel === 'UNAVAILABLE'
-    ? 'Waiting for complete sensor inputs'
+    ? t('stress.waitingComplete')
     : levelConfig[overallLevel].summary;
 
   return [
-    { key: 'heat', title: 'Heat Stress', sensor: 'Temperature', level: heatLevel, detail: heatReason },
-    { key: 'water', title: 'Water Stress', sensor: 'Soil Moisture', level: waterLevel, detail: waterReason },
-    { key: 'light', title: 'Light Stress', sensor: 'BH1750 Lux', level: lightLevel, detail: lightReason },
-    { key: 'overall', title: 'Overall Plant Stress', sensor: 'Combined Health', level: overallLevel, detail: overallReason },
+    { key: 'heat', title: t('stress.catHeat'), sensor: t('sensors.temperature'), level: heatLevel, detail: heatReason },
+    { key: 'water', title: t('stress.catWater'), sensor: t('sensors.soilMoisture'), level: waterLevel, detail: waterReason },
+    { key: 'light', title: t('stress.catLight'), sensor: t('sensors.lightBh1750'), level: lightLevel, detail: lightReason },
+    { key: 'overall', title: t('stress.catOverall'), sensor: t('stress.combinedHealth'), level: overallLevel, detail: overallReason },
   ];
 }
 
 export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
+  const { t } = useLanguage();
   const cropKey = crop === 'rose' ? 'rose' : 'tulsi';
-  const meta = CROP_META[cropKey];
-  const levelConfig = getLevelConfig(meta.name, meta.lowSummary);
+  const meta = cropKey === 'rose'
+    ? { name: t('nav.roseShort'), subtitle: t('stress.roseSub'), lowSummary: t('stress.roseLow') }
+    : { name: t('nav.tulsiShort'), subtitle: t('stress.tulsiSub'), lowSummary: t('stress.tulsiLow') };
+  const levelConfig = getLevelConfig(meta.name, meta.lowSummary, t);
 
   const {
     connectionState = 'connecting',
@@ -312,7 +301,7 @@ export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
   const mode = systemStatus?.mode || sensorData?.mode || activeAdvisory?.telemetry_mode || 'SIMULATION';
   const isSimulated = activeAdvisory?.is_simulated_telemetry ?? mode !== 'HARDWARE';
 
-  const categories = buildCategoryItems(activeAdvisory, sensorData, hasLiveSensor, isSimulated, cropKey, levelConfig);
+  const categories = buildCategoryItems(activeAdvisory, sensorData, hasLiveSensor, isSimulated, cropKey, levelConfig, t);
   const overallCategory = categories.find((c) => c.key === 'overall') || categories[3];
   const overallLevel = overallCategory.level;
   const overallConfig = levelConfig[overallLevel] || levelConfig.UNAVAILABLE;
@@ -349,14 +338,14 @@ export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
     <div className="sp-panel sp-stress-monitor" data-testid={`plant-stress-monitor-${cropKey}`}>
       <div className="sp-panel-head">
         <div>
-          <h3 className="sp-h3">Plant Stress Monitor</h3>
+          <h3 className="sp-h3">{t('stress.monitorTitle')}</h3>
           <span className="sp-panel-meta">{meta.subtitle}</span>
         </div>
       </div>
 
       {isExperimentalSynthetic && (
         <div className="sp-stress-notice">
-          <strong>EXPERIMENTAL – SYNTHETIC-DATA MODEL:</strong> Advisory estimates are experimental and not biologically validated.
+          {t('stress.experimentalBanner')}
         </div>
       )}
 
@@ -366,7 +355,7 @@ export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
 
         <div className="sp-stress-summary">
           <div className="sp-stress-level-row">
-            <span className="sp-stress-kicker">OVERALL PLANT STRESS</span>
+            <span className="sp-stress-kicker">{t('stress.overallTitle')}</span>
             <span className={`sp-stress-level-pill is-${overallConfig.tone}`}>
               {overallConfig.label}
             </span>
@@ -378,7 +367,7 @@ export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
             {validScore !== null ? (
               <>
                 <div className="sp-stress-score-head">
-                  <span>Stress Score</span>
+                  <span>{t('stress.stressScore')}</span>
                   <strong>{validScore} / 100</strong>
                 </div>
                 <div
@@ -396,7 +385,7 @@ export default function PlantStressMonitor({ telemetry, crop = 'tulsi' }) {
               </>
             ) : (
               <div className="sp-stress-score-unavailable">
-                Stress Score: <strong>Unavailable</strong> — waiting for live sensor inputs.
+                {t('stress.stressScore')}: <strong>{t('status.unavailable')}</strong> — {t('stress.scoreUnavailable')}
               </div>
             )}
           </div>

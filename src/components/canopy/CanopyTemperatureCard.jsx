@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 function buildSmoothCurve(points) {
   if (!points || points.length === 0) return '';
@@ -40,9 +41,11 @@ export default function CanopyTemperatureCard({
   isHardware = false,
   targetMin = 20,
   targetMax = 32,
-  targetLabel = 'Target Range',
+  targetLabel,
   onInspectDetail,
 }) {
+  const { t } = useLanguage();
+  const resolvedTargetLabel = targetLabel || t('sensors.targetRange');
   const hasReading = connectionState === 'connected' && typeof sensorData?.temperature === 'number';
   const currentTemp = hasReading ? sensorData.temperature : null;
 
@@ -109,23 +112,23 @@ export default function CanopyTemperatureCard({
               <circle cx="10" cy="14" r="1.2" fill="currentColor" />
             </svg>
           </span>
-          <span className="canopy-card-label">Temperature</span>
+          <span className="canopy-card-label">{t('sensors.temperature')}</span>
         </div>
 
         <button
           type="button"
           className="canopy-period-pill"
           onClick={onInspectDetail}
-          title="Jump to full SHT31 Temperature Analytics"
+          title={t('sensors.tempAnalyticsTitle')}
         >
           <span>
             {connectionState === 'disconnected'
-              ? 'Offline'
+              ? t('status.offline')
               : connectionState !== 'connected' || !hasReading
-                ? 'Waiting'
+                ? t('status.waiting')
                 : isHardware
-                  ? 'Hardware Live'
-                  : 'Simulated Demo'}
+                  ? t('status.hardwareLive')
+                  : t('status.simulatedDemo')}
           </span>
           <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8">
             <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
@@ -139,18 +142,18 @@ export default function CanopyTemperatureCard({
             {currentTemp !== null ? `${currentTemp.toFixed(1)}°C` : '--°C'}
           </div>
           <span className="canopy-temp-sub">
-            {hasReading ? 'Current' : connectionState === 'disconnected' ? 'Connection Lost' : 'Connecting'}
+            {hasReading ? t('status.current') : connectionState === 'disconnected' ? t('status.connectionLost') : t('status.connecting')}
           </span>
         </div>
 
         <div className="canopy-legend-row">
           <span className="canopy-legend-item">
             <span className="canopy-dot is-inside" />
-            Inside
+            {t('sensors.inside')}
           </span>
           <span className="canopy-legend-item">
             <span className="canopy-dot is-band" />
-            {targetLabel} ({targetMin}–{targetMax}°C)
+            {resolvedTargetLabel} ({targetMin}–{targetMax}°C)
           </span>
         </div>
       </div>
@@ -221,7 +224,7 @@ export default function CanopyTemperatureCard({
                   {focusPoint.val.toFixed(1)}°C
                 </text>
                 <text x="32" y="22.5" textAnchor="middle" className="canopy-call-ts">
-                  {formatClock(focusPoint.ts) || 'Peak'}
+                  {formatClock(focusPoint.ts) || t('status.peak')}
                 </text>
               </g>
             </g>
@@ -229,7 +232,7 @@ export default function CanopyTemperatureCard({
 
           {points.length === 0 && (
             <text x={padL + plotW / 2} y={padT + plotH / 2 + 4} textAnchor="middle" className="canopy-axis-txt">
-              {connectionState === 'disconnected' ? 'Backend disconnected' : 'Waiting for live temperature readings'}
+              {connectionState === 'disconnected' ? t('sensors.backendDisconnected') : t('sensors.waitingTempReadings')}
             </text>
           )}
 

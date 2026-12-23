@@ -1,17 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const SESSION_STORAGE_KEY = 'smartpoly_assistant_session_v1';
 
-const WELCOME_MESSAGE = `Hi! 👋 Welcome to SMARTPOLY AI.
-
-I'm here to help you understand your greenhouse, sensors, plant health, predictive fan control, and all SMARTPOLY features.
-
-What would you like to know today? 🌱`;
-
 const LANGUAGE_OPTIONS = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'en', label: 'English' },
-  { id: 'ta', label: 'Tamil' },
+  { id: 'auto', key: 'assistant.langAuto' },
+  { id: 'en', key: 'assistant.langEn' },
+  { id: 'ta', key: 'assistant.langTa' },
 ];
 
 function renderFormattedReply(text) {
@@ -67,6 +62,7 @@ function loadSessionMessages() {
 }
 
 export default function AssistantPage({ telemetry }) {
+  const { t } = useLanguage();
   const {
     connectionState = 'connecting',
     sensorData = null,
@@ -169,23 +165,23 @@ export default function AssistantPage({ telemetry }) {
   };
 
   return (
-    <main className="chat-page" aria-label="SMARTPOLY AI Assistant">
+    <main className="chat-page" aria-label={t('assistant.title')}>
       <div className="chat-page-inner">
         {/* Top Header */}
         <header className="chat-topbar">
-          <h1 className="chat-topbar-title">SMARTPOLY AI Assistant</h1>
+          <h1 className="chat-topbar-title">{t('assistant.title')}</h1>
 
           <div className="chat-header-controls">
-            <div className="chat-lang-group" role="group" aria-label="Language selector">
-              {LANGUAGE_OPTIONS.map((lang) => (
+            <div className="chat-lang-group" role="group" aria-label={t('langSwitch.ariaLabel')}>
+              {LANGUAGE_OPTIONS.map((langOpt) => (
                 <button
-                  key={lang.id}
+                  key={langOpt.id}
                   type="button"
-                  className={`chat-lang-btn ${preferredLanguage === lang.id ? 'is-active' : ''}`}
-                  onClick={() => setPreferredLanguage(lang.id)}
-                  aria-pressed={preferredLanguage === lang.id}
+                  className={`chat-lang-btn ${preferredLanguage === langOpt.id ? 'is-active' : ''}`}
+                  onClick={() => setPreferredLanguage(langOpt.id)}
+                  aria-pressed={preferredLanguage === langOpt.id}
                 >
-                  {lang.label}
+                  {t(langOpt.key)}
                 </button>
               ))}
             </div>
@@ -196,7 +192,7 @@ export default function AssistantPage({ telemetry }) {
               onClick={handleClearChat}
               disabled={messages.length === 0 || isSending}
             >
-              Clear Chat
+              {t('assistant.clearChat')}
             </button>
           </div>
         </header>
@@ -204,39 +200,39 @@ export default function AssistantPage({ telemetry }) {
         {/* Slim Live Telemetry Status Bar */}
         <div
           className="chat-telemetry-strip"
-          aria-label={hasLiveSensor ? 'Live greenhouse telemetry connected' : 'Live greenhouse telemetry unavailable'}
-          title={hasLiveSensor ? 'Live telemetry connected' : 'Telemetry unavailable'}
+          aria-label={hasLiveSensor ? t('assistant.telemetryConnectedAria') : t('assistant.telemetryUnavailableAria')}
+          title={hasLiveSensor ? t('assistant.telemetryConnectedAria') : t('assistant.telemetryUnavailableAria')}
         >
           <span className={`chat-live-dot ${hasLiveSensor ? 'is-ok' : 'is-off'}`} aria-hidden="true" />
           <span className="chat-metric">
-            Temperature <strong>{hasLiveSensor ? `${sensorData.temperature.toFixed(1)}°C` : '--'}</strong>
+            {t('assistant.tempLabel')} <strong>{hasLiveSensor ? `${sensorData.temperature.toFixed(1)}°C` : '--'}</strong>
           </span>
           <span className="chat-metric-sep" aria-hidden="true">|</span>
           <span className="chat-metric">
-            Humidity <strong>{hasLiveSensor ? `${Math.round(sensorData.humidity)}%` : '--'}</strong>
+            {t('assistant.humLabel')} <strong>{hasLiveSensor ? `${Math.round(sensorData.humidity)}%` : '--'}</strong>
           </span>
           <span className="chat-metric-sep" aria-hidden="true">|</span>
           <span className="chat-metric">
-            Soil Moisture <strong>{hasLiveSensor ? `${Math.round(sensorData.soil_moisture)}%` : '--'}</strong>
+            {t('assistant.soilLabel')} <strong>{hasLiveSensor ? `${Math.round(sensorData.soil_moisture)}%` : '--'}</strong>
           </span>
           <span className="chat-metric-sep" aria-hidden="true">|</span>
           <span className="chat-metric">
-            Light (lux) <strong>{hasLiveSensor ? `${Math.round(sensorData.light_intensity)} lux` : '--'}</strong>
+            {t('assistant.lightLabel')} <strong>{hasLiveSensor ? `${Math.round(sensorData.light_intensity)} lux` : '--'}</strong>
           </span>
           <span className="chat-metric-sep" aria-hidden="true">|</span>
           <span className="chat-metric">
-            Fan <strong>{hasLiveSensor ? fanStatus : '--'}</strong>
+            {t('assistant.fanLabel')} <strong>{hasLiveSensor ? t(fanStatus === 'ON' ? 'status.on' : 'status.off') : '--'}</strong>
           </span>
         </div>
 
         {/* Continuous Chat Stream */}
-        <section className="chat-shell" aria-label="Chat Conversation">
+        <section className="chat-shell" aria-label={t('assistant.title')}>
           <div className="chat-scroll-area">
             <div className="chat-messages-list">
               <div className="chat-row is-assistant">
                 <div className="chat-bubble is-assistant">
                   <div className="chat-bubble-body">
-                    {renderFormattedReply(WELCOME_MESSAGE)}
+                    {renderFormattedReply(t('assistant.welcome'))}
                   </div>
                 </div>
               </div>
@@ -255,7 +251,7 @@ export default function AssistantPage({ telemetry }) {
               })}
 
               {isSending && (
-                <div className="chat-row is-assistant" role="status" aria-live="polite" aria-label="SMARTPOLY AI is thinking">
+                <div className="chat-row is-assistant" role="status" aria-live="polite" aria-label={t('assistant.sending')}>
                   <div className="chat-bubble is-assistant chat-typing-bubble">
                     <span className="chat-dot" />
                     <span className="chat-dot" />
@@ -275,7 +271,7 @@ export default function AssistantPage({ telemetry }) {
 
           <form className="chat-input-bar" onSubmit={handleSubmit}>
             <label htmlFor={inputId} className="chat-sr-only">
-              Ask me anything about SMARTPOLY
+              {t('assistant.placeholder')}
             </label>
             <input
               id={inputId}
@@ -283,7 +279,7 @@ export default function AssistantPage({ telemetry }) {
               type="text"
               className="chat-input"
               maxLength={600}
-              placeholder="Ask me anything about SMARTPOLY..."
+              placeholder={t('assistant.placeholder')}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleInputKeyDown}
@@ -294,7 +290,7 @@ export default function AssistantPage({ telemetry }) {
               className="chat-send-btn"
               disabled={isSending || !inputText.trim()}
             >
-              {isSending ? 'Sending...' : 'Send'}
+              {isSending ? t('assistant.sending') : t('assistant.send')}
             </button>
           </form>
         </section>

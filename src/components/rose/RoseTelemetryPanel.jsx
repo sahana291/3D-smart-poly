@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import AdminResetControl from '../AdminResetControl';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 function formatNumber(value, decimals = 2) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '--';
@@ -36,27 +37,28 @@ export default function RoseTelemetryPanel({
   onResetSimulation,
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { t } = useLanguage();
 
   const isDisconnected = connectionState === 'disconnected';
   const isConnecting = connectionState === 'connecting';
   const mode = systemStatus?.mode || sensorData?.mode || 'SIMULATION';
   const simStatus = systemStatus?.simulation_status;
 
-  let statusLabel = 'CONNECTING';
+  let statusLabel = t('twin.statusTag.connecting');
   let statusVariant = 'is-connecting';
 
   if (isDisconnected) {
-    statusLabel = 'CONNECTION LOST';
+    statusLabel = t('twin.statusTag.lost');
     statusVariant = 'is-lost';
   } else if (!isConnecting) {
     if (mode === 'HARDWARE') {
-      statusLabel = 'ESP32 HARDWARE';
+      statusLabel = t('twin.statusTag.hardware');
       statusVariant = 'is-live';
     } else if (simStatus === 'STALE') {
-      statusLabel = 'SIMULATED DATA · PAUSED';
+      statusLabel = t('twin.statusTag.paused');
       statusVariant = 'is-stale';
     } else {
-      statusLabel = 'SIMULATED DATA';
+      statusLabel = t('twin.statusTag.simulated');
       statusVariant = 'is-simulated';
     }
   }
@@ -64,13 +66,14 @@ export default function RoseTelemetryPanel({
   const hasReading = connectionState === 'connected' && Boolean(sensorData);
   const fanActive = hasReading && fanStatus === 'ON';
   const pct = Math.round(Math.min(100, Math.max(0, growthProgress01 * 100)));
-  const stageName = getRoseStageName(growthProgress01);
+  const rawStageName = getRoseStageName(growthProgress01);
+  const stageName = t(`twin.stages.${rawStageName}`) || rawStageName;
 
   return (
     <aside className="canopy-overlay-wrap" aria-label="SMARTPOLY Rose Digital Twin Telemetry">
       <div className="canopy-glass-pill">
         <div className="canopy-pill-copy">
-          <span className="canopy-pill-title">Rose Greenhouse</span>
+          <span className="canopy-pill-title">{t('twin.roseGreenhouse')}</span>
           <span className={`canopy-pill-status ${statusVariant}`}>
             <span className="telemetry-dot" aria-hidden="true" />
             {statusLabel} · {stageName} ({pct}%)
@@ -95,7 +98,7 @@ export default function RoseTelemetryPanel({
         <div className="telemetry-panel canopy-glass-drawer">
           <dl className="telemetry-grid">
             <div className="telemetry-row">
-              <dt className="telemetry-label">TEMPERATURE</dt>
+              <dt className="telemetry-label">{t('sensors.temperature')}</dt>
               <dd className="telemetry-value">
                 {hasReading ? formatNumber(sensorData.temperature, 2) : '--'}
                 <span className="telemetry-unit">°C</span>
@@ -103,7 +106,7 @@ export default function RoseTelemetryPanel({
             </div>
 
             <div className="telemetry-row">
-              <dt className="telemetry-label">AIR HUMIDITY</dt>
+              <dt className="telemetry-label">{t('sensors.airHumidity')}</dt>
               <dd className="telemetry-value">
                 {hasReading ? formatNumber(sensorData.humidity, 2) : '--'}
                 <span className="telemetry-unit">%</span>
@@ -111,7 +114,7 @@ export default function RoseTelemetryPanel({
             </div>
 
             <div className="telemetry-row">
-              <dt className="telemetry-label">LIGHT INTENSITY</dt>
+              <dt className="telemetry-label">{t('sensors.lightIntensity')}</dt>
               <dd className="telemetry-value">
                 {hasReading ? formatInteger(sensorData.light_intensity) : '--'}
                 <span className="telemetry-unit">lux</span>
@@ -119,7 +122,7 @@ export default function RoseTelemetryPanel({
             </div>
 
             <div className="telemetry-row">
-              <dt className="telemetry-label">SOIL MOISTURE</dt>
+              <dt className="telemetry-label">{t('sensors.soilMoisture')}</dt>
               <dd className="telemetry-value">
                 {hasReading ? formatNumber(sensorData.soil_moisture, 2) : '--'}
                 <span className="telemetry-unit">%</span>
@@ -128,30 +131,30 @@ export default function RoseTelemetryPanel({
 
             <div className="telemetry-row telemetry-row-fan">
               <dt className="telemetry-label">
-                EXHAUST FAN
+                {t('sensors.exhaustFan')}
                 <span className="telemetry-sublabel">
                   {isDisconnected
-                    ? 'CONNECTION UNAVAILABLE'
+                    ? t('twin.connUnavailable')
                     : !hasReading
                       ? '--'
                       : fanControl?.prediction === 'ON' && !fanActive
-                        ? 'PENDING · RELAY NOT CONFIRMED'
+                        ? t('twin.pendingRelay')
                         : fanActive
-                          ? 'VENTILATION ACTIVE'
-                          : 'VENTILATION INACTIVE'}
+                          ? t('twin.ventActive')
+                          : t('twin.ventInactive')}
                 </span>
               </dt>
               <dd className={`telemetry-fan-state ${fanActive ? 'is-on' : 'is-off'}`}>
-                {hasReading ? fanStatus : '--'}
+                {hasReading ? (fanStatus === 'ON' ? t('status.on') : t('status.off')) : '--'}
               </dd>
             </div>
           </dl>
 
           <div className="growth-section">
             <div className="growth-header">
-              <span className="telemetry-label">3D ROSE GROWTH</span>
+              <span className="telemetry-label">{t('twin.roseGrowthLabel')}</span>
               <span className="growth-sim-tag">
-                {isPreviewMode ? 'STAGE PREVIEW' : 'LIVE · SIMULATED'}
+                {isPreviewMode ? t('twin.roseStagePreview') : t('twin.roseLiveSimulated')}
               </span>
             </div>
 
@@ -184,7 +187,7 @@ export default function RoseTelemetryPanel({
                 className="growth-reset-btn"
                 onClick={() => onTogglePreviewMode(!isPreviewMode)}
               >
-                {isPreviewMode ? 'SYNC LIVE' : 'PREVIEW STAGES'}
+                {isPreviewMode ? t('twin.syncLive') : t('twin.previewStages')}
               </button>
               <AdminResetControl
                 disabled={isDisconnected}

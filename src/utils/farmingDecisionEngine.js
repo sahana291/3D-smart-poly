@@ -1,4 +1,7 @@
 import { CROP_CATALOG, CROP_IDS } from '../data/farmingIntelligenceData';
+import { localizeCrop } from '../data/farmingIntelligenceTranslationsTa';
+
+const TA_MONTHS = ['ஜன', 'பிப்', 'மார்', 'ஏப்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆக', 'செப்', 'அக்', 'நவ', 'டிச'];
 
 /**
  * Automatically determines the agricultural season from the calendar month.
@@ -13,10 +16,19 @@ export function detectCurrentSeasonFromMonth(date = new Date()) {
   return 'rabi';
 }
 
-export function formatAutoSeasonLabel(date = new Date()) {
+export function formatAutoSeasonLabel(date = new Date(), lang = 'en') {
   const d = date instanceof Date ? date : new Date();
-  const monthName = d.toLocaleString('en-US', { month: 'short' });
   const season = detectCurrentSeasonFromMonth(d);
+  if (lang === 'ta') {
+    const monthTa = TA_MONTHS[d.getMonth()] || d.toLocaleString('ta-IN', { month: 'short' });
+    const seasonTa = {
+      kharif: 'காரீஃப் · பருவமழை',
+      rabi: 'ரபி · குளிர்/வறட்சி',
+      summer: 'கோடை / சித்திரை',
+    };
+    return `${monthTa} · ${seasonTa[season]}`;
+  }
+  const monthName = d.toLocaleString('en-US', { month: 'short' });
   const seasonNames = { kharif: 'Kharif · Monsoon', rabi: 'Rabi · Cool/Dry', summer: 'Summer / Zaid' };
   return `${monthName} · ${seasonNames[season]}`;
 }
@@ -40,6 +52,7 @@ export function generateSeasonalRecommendations({
   lightExposure,
   weatherData,
   sensorContext,
+  lang = 'en',
 }) {
   const catalogCrops = CROP_IDS.filter((id) => id !== 'custom').map((id) => CROP_CATALOG[id]);
   const liveOutdoorTemp =
@@ -54,29 +67,44 @@ export function generateSeasonalRecommendations({
         ? sensorContext.temperature
         : null;
 
-  const results = catalogCrops.map((crop) => {
-    const seasonMatch = crop.suitableSeasons.includes(seasonId);
-    const regionMatch = crop.suitableRegions.includes(regionId);
-    const lightMatch = crop.lightSupports.includes(lightExposure);
+  const results = catalogCrops.map((rawCrop) => {
+    const crop = localizeCrop(rawCrop, lang);
+    const seasonMatch = rawCrop.suitableSeasons.includes(seasonId);
+    const regionMatch = rawCrop.suitableRegions.includes(regionId);
+    const lightMatch = rawCrop.lightSupports.includes(lightExposure);
 
     let waterMatch = true;
-    if (waterAvailability === 'limited' && (crop.waterDemandLevel === 'High' || crop.waterDemandLevel === 'Moderate-High')) {
+    if (
+      waterAvailability === 'limited' &&
+      (rawCrop.waterDemandLevel === 'High' || rawCrop.waterDemandLevel === 'Moderate-High')
+    ) {
       waterMatch = false;
     }
 
     let thermalStatus = 'UNVERIFIED_LIVE';
-    let summaryLine = seasonMatch
-      ? `Matches ${seasonId.toUpperCase()} window & ${regionId.replace('-', ' ')} climate.`
-      : `Best planted in ${crop.plantingPeriod}.`;
+    let summaryLine =
+      lang === 'ta'
+        ? seasonMatch
+          ? 'தேர்ந்தெடுத்த பருவம் & பகுதி காலநிலைக்கு ஏற்ற பயிர்.'
+          : `சிறந்த நடவு காலம்: ${crop.plantingPeriod}.`
+        : seasonMatch
+          ? `Matches ${seasonId.toUpperCase()} window & ${regionId.replace('-', ' ')} climate.`
+          : `Best planted in ${crop.plantingPeriod}.`;
 
-    if (supplementaryTemp !== null && Array.isArray(crop.tempRangeC)) {
-      const [tMin, tMax] = crop.tempRangeC;
+    if (supplementaryTemp !== null && Array.isArray(rawCrop.tempRangeC)) {
+      const [tMin, tMax] = rawCrop.tempRangeC;
       if (supplementaryTemp >= tMin && supplementaryTemp <= tMax) {
         thermalStatus = 'IN_RANGE';
-        summaryLine = `${supplementaryTemp.toFixed(1)} °C matches ideal ${tMin}–${tMax} °C band.`;
+        summaryLine =
+          lang === 'ta'
+            ? `${supplementaryTemp.toFixed(1)} °C வெப்பம் உகந்த ${tMin}–${tMax} °C வரம்பிற்குள் உள்ளது.`
+            : `${supplementaryTemp.toFixed(1)} °C matches ideal ${tMin}–${tMax} °C band.`;
       } else {
         thermalStatus = 'OUT_OF_RANGE';
-        summaryLine = `${supplementaryTemp.toFixed(1)} °C is outside ${tMin}–${tMax} °C optimum.`;
+        summaryLine =
+          lang === 'ta'
+            ? `${supplementaryTemp.toFixed(1)} °C வெப்பம் உகந்த ${tMin}–${tMax} °C வரம்பிற்கு வெளியே உள்ளது.`
+            : `${supplementaryTemp.toFixed(1)} °C is outside ${tMin}–${tMax} °C optimum.`;
       }
     }
 

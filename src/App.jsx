@@ -6,6 +6,8 @@ import RosePage from './pages/RosePage';
 import AiFarmingIntelligencePage from './pages/AiFarmingIntelligencePage';
 import EconomicsPage from './pages/EconomicsPage';
 import AssistantPage from './pages/AssistantPage';
+import LanguageSwitch from './components/LanguageSwitch';
+import { LanguageProvider, useLanguage } from './i18n/LanguageContext';
 import { useSensorTelemetry } from './hooks/useSensorTelemetry';
 
 const HASH_TO_STATE = {
@@ -33,8 +35,9 @@ function readInitialRoute() {
   return { page: 'digital-twin', crop: 'tulsi' };
 }
 
-export default function App() {
+function AppShell() {
   const telemetry = useSensorTelemetry();
+  const { t } = useLanguage();
   const initialRoute = readInitialRoute();
   const [greenhouseCrop, setGreenhouseCrop] = useState(initialRoute.crop);
   const [activePage, setActivePage] = useState(initialRoute.page);
@@ -86,7 +89,7 @@ export default function App() {
   const navItems = [
     {
       id: 'digital-twin',
-      label: isRose ? 'Rose Digital Twin' : 'Tulsi Digital Twin',
+      label: isRose ? t('nav.roseTwin') : t('nav.tulsiTwin'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M3.5 9.2 10 3.8l6.5 5.4v6.6a1.2 1.2 0 0 1-1.2 1.2H4.7a1.2 1.2 0 0 1-1.2-1.2V9.2Z" />
@@ -96,7 +99,7 @@ export default function App() {
     },
     {
       id: 'analytics',
-      label: 'Analytics',
+      label: t('nav.analytics'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M4.5 15.5V9.5M10 15.5V4.5M15.5 15.5v-3.5" strokeLinecap="round" />
@@ -105,7 +108,7 @@ export default function App() {
     },
     {
       id: 'stress-fan-ai',
-      label: 'Stress & Fan AI',
+      label: t('nav.stressFanAi'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="10" cy="10" r="2.2" />
@@ -115,8 +118,8 @@ export default function App() {
     },
     {
       id: 'ai-farming-intelligence',
-      label: 'AI FARMING INTELLIGENCE',
-      shortLabel: 'AI Farming',
+      label: t('nav.aiFarming'),
+      shortLabel: t('nav.aiFarming'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.4" />
@@ -128,7 +131,7 @@ export default function App() {
     },
     {
       id: 'economics',
-      label: 'Economics',
+      label: t('nav.economics'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M4 14.5 8 10.5l3 2.5 5-6" strokeLinecap="round" strokeLinejoin="round" />
@@ -138,7 +141,7 @@ export default function App() {
     },
     {
       id: 'assistant',
-      label: 'AI Assistant',
+      label: t('nav.assistant'),
       icon: (
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-3.8 3.2V13H6.5A2.5 2.5 0 0 1 4 10.5v-5Z" strokeLinejoin="round" />
@@ -150,27 +153,28 @@ export default function App() {
 
   return (
     <div className="canopy-app-shell" id="top">
-      {/* Compact Mobile Header Bar — only SMARTPOLY + Tulsi/Rose Toggle + Menu */}
+      {/* Compact Mobile Header Bar — SMARTPOLY + Language Switch + Tulsi/Rose Toggle + Menu */}
       <header className="canopy-mobile-bar">
         <div className="canopy-brand">
-          <span className="canopy-brand-bold">SMARTPOLY</span>
+          <span className="canopy-brand-bold">{t('brand')}</span>
         </div>
 
         <div className="canopy-mobile-actions">
+          <LanguageSwitch compact />
           <div className="canopy-crop-mini-switch" role="group" aria-label="Greenhouse Crop Switcher">
             <button
               type="button"
               className={`canopy-crop-pill ${!isRose ? 'is-active' : ''}`}
               onClick={() => handleSwitchGreenhouseCrop('tulsi')}
             >
-              Tulsi
+              {t('nav.tulsiShort')}
             </button>
             <button
               type="button"
               className={`canopy-crop-pill ${isRose ? 'is-active' : ''}`}
               onClick={() => handleSwitchGreenhouseCrop('rose')}
             >
-              Rose
+              {t('nav.roseShort')}
             </button>
           </div>
           <button
@@ -180,7 +184,7 @@ export default function App() {
             aria-expanded={mobileNavOpen}
             aria-label="Toggle Navigation Menu"
           >
-            {mobileNavOpen ? 'Close' : 'Menu'}
+            {mobileNavOpen ? t('nav.close') : t('nav.menu')}
           </button>
         </div>
       </header>
@@ -216,13 +220,18 @@ export default function App() {
             })}
           </nav>
         </div>
+
+        <div className="canopy-sidebar-foot">
+          <LanguageSwitch />
+        </div>
       </aside>
 
       {/* Main Content Area with Persistent Top Crop Context Bar */}
       <div className="canopy-main-viewport">
         <div className="canopy-context-topbar">
           <span className="canopy-context-label">
-            ACTIVE GREENHOUSE CROP: <strong>{isRose ? 'Rose (Rosa spp.)' : 'Tulsi (Ocimum tenuiflorum)'}</strong>
+            {t('nav.activeCropLabel')}{' '}
+            <strong>{isRose ? t('nav.roseCropName') : t('nav.tulsiCropName')}</strong>
           </span>
           <div className="canopy-seg-group" role="group" aria-label="Switch Between Tulsi and Rose">
             <button
@@ -231,7 +240,7 @@ export default function App() {
               onClick={() => handleSwitchGreenhouseCrop('tulsi')}
               aria-pressed={!isRose}
             >
-              Tulsi Digital Twin
+              {t('nav.tulsiTwin')}
             </button>
             <button
               type="button"
@@ -239,7 +248,7 @@ export default function App() {
               onClick={() => handleSwitchGreenhouseCrop('rose')}
               aria-pressed={isRose}
             >
-              Rose Digital Twin
+              {t('nav.roseTwin')}
             </button>
           </div>
         </div>
@@ -268,5 +277,13 @@ export default function App() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppShell />
+    </LanguageProvider>
   );
 }

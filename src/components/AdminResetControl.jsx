@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 /**
  * Shared simulation reset control.
@@ -16,6 +17,7 @@ export default function AdminResetControl({
 }) {
   const [promptOpen, setPromptOpen] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
+  const { t } = useLanguage();
 
   if (!resetRequiresAuth) {
     return (
@@ -28,7 +30,7 @@ export default function AdminResetControl({
         }}
         disabled={disabled || isResetting}
       >
-        {isResetting ? '...' : 'RESET SIM'}
+        {isResetting ? '...' : t('resetCtrl.resetSim')}
       </button>
     );
   }
@@ -62,9 +64,9 @@ export default function AdminResetControl({
             setPromptOpen(true);
           }}
           disabled={disabled || isResetting}
-          title="Admin authentication required for simulation reset"
+          title={t('resetCtrl.adminResetTitle')}
         >
-          {isResetting ? '...' : 'ADMIN RESET'}
+          {isResetting ? '...' : t('resetCtrl.adminReset')}
         </button>
       ) : (
         <form className="admin-reset-form" onSubmit={handleSubmit}>
@@ -73,8 +75,8 @@ export default function AdminResetControl({
             className="admin-token-input"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="Admin token"
-            aria-label="Administrator reset token"
+            placeholder={t('resetCtrl.placeholder')}
+            aria-label={t('resetCtrl.adminReset')}
             autoComplete="off"
             spellCheck={false}
             disabled={isResetting}
@@ -84,7 +86,7 @@ export default function AdminResetControl({
             className="growth-reset-btn"
             disabled={disabled || isResetting || !tokenInput.trim()}
           >
-            {isResetting ? '...' : 'OK'}
+            {isResetting ? '...' : t('resetCtrl.ok')}
           </button>
           <button
             type="button"
@@ -92,7 +94,7 @@ export default function AdminResetControl({
             onClick={handleClose}
             disabled={isResetting}
           >
-            ESC
+            {t('resetCtrl.esc')}
           </button>
         </form>
       )}

@@ -14,6 +14,7 @@ import RoseSceneModel from './RoseSceneModel';
 import RoseTelemetryPanel from './RoseTelemetryPanel';
 import CanopyTemperatureCard from '../canopy/CanopyTemperatureCard';
 import CanopyOverviewKpis from '../canopy/CanopyOverviewKpis';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 class RoseErrorBoundary extends Component {
   constructor(props) {
@@ -265,16 +266,21 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
     resetSimulation,
   } = telemetry;
 
+  const { lang, t } = useLanguage();
   const formattedDate = useMemo(() => {
     const raw = sensorData?.timestamp;
     try {
       const d = raw ? new Date(raw) : new Date();
-      if (Number.isNaN(d.getTime())) return 'Live Monitoring';
-      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      if (Number.isNaN(d.getTime())) return t('twin.liveMonitoring');
+      return d.toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
     } catch {
-      return 'Live Monitoring';
+      return t('twin.liveMonitoring');
     }
-  }, [sensorData?.timestamp]);
+  }, [sensorData?.timestamp, lang, t]);
 
   const jumpToRoseSensors = useCallback(() => {
     if (onOpenAnalytics) {
@@ -340,14 +346,12 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
       <div className="canopy-hero-split">
         <div className="canopy-hero-left">
           <div className="canopy-meta-bar">
-            <span className="canopy-kicker">GREENHOUSE OPERATIONS · ROSE</span>
+            <span className="canopy-kicker">{t('twin.roseKicker')}</span>
             <span className="canopy-date">{formattedDate}</span>
           </div>
 
-          <h1 className="canopy-hero-h1">Cool-climate balance.</h1>
-          <p className="canopy-hero-sub">
-            Track SHT31 air heat, relative humidity, BH1750 light exposure, substrate moisture, and bloom growth stages.
-          </p>
+          <h1 className="canopy-hero-h1">{t('twin.roseHeroTitle')}</h1>
+          <p className="canopy-hero-sub">{t('twin.roseHeroSub')}</p>
 
           <CanopyTemperatureCard
             sensorData={sensorData}
@@ -356,7 +360,7 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
             isHardware={(systemStatus?.mode || sensorData?.mode) === 'HARDWARE'}
             targetMin={15}
             targetMax={25}
-            targetLabel="Rose Optimum"
+            targetLabel={t('sensors.roseOptimum')}
             onInspectDetail={jumpToRoseSensors}
           />
         </div>
@@ -369,7 +373,7 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
           {!glbLoaded && (
             <div className="stage-loading" role="status" aria-live="polite">
               <div className="spinner-rect" />
-              <span>LOADING ROSE DIGITAL TWIN...</span>
+              <span>{t('twin.loadingRoseModel')}</span>
             </div>
           )}
 
@@ -424,10 +428,10 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
 
           <div className="canopy-stage-controls-left" role="group" aria-label="Camera Controls">
             <button type="button" className="canopy-glass-btn" onClick={handleResetCamera}>
-              RESET CAMERA
+              {t('twin.resetCamera')}
             </button>
             <button type="button" className="canopy-glass-btn" onClick={handleToggleFullscreen}>
-              {isFullscreen ? 'EXIT FULLSCREEN' : 'FULLSCREEN'}
+              {isFullscreen ? t('twin.exitFullscreen') : t('twin.fullscreen')}
             </button>
           </div>
 
@@ -438,7 +442,7 @@ export default function RoseGreenhouse3D({ telemetry, onOpenAnalytics }) {
               onClick={handleToggleOpen}
               aria-pressed={isOpen}
             >
-              {isOpen ? 'CLOSE GREENHOUSE' : 'OPEN GREENHOUSE'}
+              {isOpen ? t('twin.closeGreenhouse') : t('twin.openGreenhouse')}
             </button>
           </div>
         </main>

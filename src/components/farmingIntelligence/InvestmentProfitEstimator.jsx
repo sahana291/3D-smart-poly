@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CROP_CATALOG, CROP_IDS } from '../../data/farmingIntelligenceData';
 import { lookupExtendedCropDataset } from '../../data/extendedCropsDataset';
+import { localizeCrop } from '../../data/farmingIntelligenceTranslationsTa';
 import { calculateProfitEstimate } from '../../utils/farmingDecisionEngine';
+import { useLanguage } from '../../i18n/LanguageContext';
 
 const INDIAN_STATES = ['Tamil Nadu', 'Karnataka', 'Kerala', 'Andhra Pradesh', 'Maharashtra', 'Telangana'];
 
@@ -43,6 +45,8 @@ export default function InvestmentProfitEstimator({
   customCrop,
   telemetry,
 }) {
+  const { t, lang } = useLanguage();
+  const isTa = lang === 'ta';
   const [formState, setFormState] = useState(() =>
     buildBaselineInputs(selectedCropId, 1, customCrop?.name || '')
   );
@@ -50,7 +54,7 @@ export default function InvestmentProfitEstimator({
   const [marketFeed, setMarketFeed] = useState(null);
   const [loadingMarket, setLoadingMarket] = useState(false);
 
-  const crop = CROP_CATALOG[selectedCropId] || CROP_CATALOG.tulsi;
+  const crop = localizeCrop(CROP_CATALOG[selectedCropId] || CROP_CATALOG.tulsi, lang);
   const displayCropName =
     selectedCropId === 'custom' && customCrop?.name?.trim()
       ? customCrop.name.trim()
@@ -106,12 +110,12 @@ export default function InvestmentProfitEstimator({
   const calc = useMemo(() => calculateProfitEstimate(formState), [formState]);
 
   const costBreakdown = [
-    { label: 'Seed', val: calc.costs.seedCost ?? 0 },
-    { label: 'Fertilizer', val: calc.costs.fertilizerCost ?? 0 },
-    { label: 'Soil Prep', val: calc.costs.soilPrepCost ?? 0 },
-    { label: 'Irrigation', val: calc.costs.irrigationCost ?? 0 },
-    { label: 'Labour', val: calc.costs.labourCost ?? 0 },
-    { label: 'Other', val: calc.costs.otherCost ?? 0 },
+    { label: t('farming.profit.shareSeed'), val: calc.costs.seedCost ?? 0 },
+    { label: t('farming.profit.shareFert'), val: calc.costs.fertilizerCost ?? 0 },
+    { label: t('farming.profit.shareSoil'), val: calc.costs.soilPrepCost ?? 0 },
+    { label: t('farming.profit.shareIrrig'), val: calc.costs.irrigationCost ?? 0 },
+    { label: t('farming.profit.shareLabour'), val: calc.costs.labourCost ?? 0 },
+    { label: t('farming.profit.shareOther'), val: calc.costs.otherCost ?? 0 },
   ];
 
   const maxSummaryBar = Math.max(
@@ -122,10 +126,15 @@ export default function InvestmentProfitEstimator({
   );
 
   const govtReady = marketFeed?.status === 'OK' && marketFeed.records?.length > 0;
-  const officialLinks = marketFeed?.official_links || [
-    { name: 'Agmarknet (Govt. of India)', url: 'https://agmarknet.gov.in/' },
-    { name: 'e-NAM Mandi Rates', url: 'https://enam.gov.in/web/dashboard/trade-data' },
-  ];
+  const officialLinks = isTa
+    ? [
+        { name: 'அக்மார்க்நெட் (இந்திய அரசு)', url: 'https://agmarknet.gov.in/' },
+        { name: 'இ-நாம் (e-NAM) சந்தை விலைகள்', url: 'https://enam.gov.in/web/dashboard/trade-data' },
+      ]
+    : marketFeed?.official_links || [
+        { name: 'Agmarknet (Govt. of India)', url: 'https://agmarknet.gov.in/' },
+        { name: 'e-NAM Mandi Rates', url: 'https://enam.gov.in/web/dashboard/trade-data' },
+      ];
 
   return (
     <div className="afi-stack" data-testid="afi-profit-estimator">
@@ -133,8 +142,8 @@ export default function InvestmentProfitEstimator({
       <section className="afi-card">
         <div className="afi-card-head">
           <div>
-            <span className="afi-eyebrow">AGMARKNET / E-NAM GOVERNMENT MANDI SYNC</span>
-            <h2 className="afi-h2">Live Market Selling Price — {displayCropName}</h2>
+            <span className="afi-eyebrow">{t('farming.profit.govtSyncEyebrow')}</span>
+            <h2 className="afi-h2">{t('farming.profit.liveSellingTitle', { crop: displayCropName })}</h2>
           </div>
 
           <div className="afi-head-controls">
@@ -146,7 +155,7 @@ export default function InvestmentProfitEstimator({
             >
               {INDIAN_STATES.map((st) => (
                 <option key={st} value={st}>
-                  {st}
+                  {t(`farming.options.states.${st}`) || st}
                 </option>
               ))}
             </select>
@@ -156,7 +165,7 @@ export default function InvestmentProfitEstimator({
               onClick={() => loadGovtPrices(queryCropKey, selectedState)}
               disabled={loadingMarket}
             >
-              {loadingMarket ? 'Checking...' : 'Refresh Govt Price'}
+              {loadingMarket ? t('status.checking') : t('farming.profit.refreshPrice')}
             </button>
           </div>
         </div>
@@ -165,10 +174,10 @@ export default function InvestmentProfitEstimator({
           <div className="afi-govt-strip">
             <div className="afi-govt-avg">
               <span>
-                AGMARKNET AVG ({marketFeed.commodity.toUpperCase()} · {marketFeed.scope || selectedState})
+                {t('farming.profit.agmarknetAvg', { commodity: marketFeed.commodity.toUpperCase(), scope: marketFeed.scope || selectedState })}
               </span>
               <strong>₹{marketFeed.average_modal_price_per_kg} / kg</strong>
-              <small>Auto-filled into Selling Price below</small>
+              <small>{t('farming.profit.autoFilled')}</small>
             </div>
             <div className="afi-govt-markets">
               {marketFeed.records.slice(0, 3).map((rec, i) => (
@@ -189,10 +198,10 @@ export default function InvestmentProfitEstimator({
         ) : (
           <div className="afi-govt-links-bar">
             <div className="afi-govt-msg">
-              <strong>Government Mandi Feed:</strong>{' '}
+              <strong>{t('farming.profit.feedLabel')}</strong>{' '}
               {marketFeed?.configured
-                ? marketFeed?.message || `No records today for ${displayCropName} in ${selectedState}.`
-                : 'Set SMARTPOLY_GOV_MARKET_API_KEY on server for automatic Agmarknet ₹/kg sync, or open official portals:'}
+                ? marketFeed?.message || t('farming.profit.noRecordsToday', { crop: displayCropName, state: t(`farming.options.states.${selectedState}`) || selectedState })
+                : t('farming.profit.keyMissingNote')}
             </div>
             <div className="afi-govt-portals">
               {officialLinks.map((lnk) => (
@@ -215,8 +224,8 @@ export default function InvestmentProfitEstimator({
       <section className="afi-card">
         <div className="afi-card-head">
           <div>
-            <span className="afi-eyebrow">YIELD, COST &amp; REVENUE VISUALISER</span>
-            <h2 className="afi-h2">Investment &amp; Profit Estimator</h2>
+            <span className="afi-eyebrow">{t('farming.profit.estEyebrow')}</span>
+            <h2 className="afi-h2">{t('farming.profit.estTitle')}</h2>
           </div>
 
           <div className="afi-head-controls">
@@ -228,7 +237,9 @@ export default function InvestmentProfitEstimator({
             >
               {CROP_IDS.map((cid) => (
                 <option key={cid} value={cid}>
-                  {cid === 'custom' && customCrop?.name?.trim() ? customCrop.name.trim() : CROP_CATALOG[cid].name}
+                  {cid === 'custom' && customCrop?.name?.trim()
+                    ? customCrop.name.trim()
+                    : localizeCrop(CROP_CATALOG[cid], lang).name}
                 </option>
               ))}
             </select>
@@ -238,10 +249,10 @@ export default function InvestmentProfitEstimator({
         <div className="afi-two-col">
           {/* Cost, Yield & Market Price Inputs */}
           <div className="afi-subcard">
-            <h3 className="afi-h3">Costs, Expected Yield &amp; Price</h3>
+            <h3 className="afi-h3">{t('farming.profit.costsHeading')}</h3>
             <div className="afi-form-grid">
               <label className="afi-field">
-                <span>Cultivated Area (Acres)</span>
+                <span>{t('farming.profit.areaAcres')}</span>
                 <input
                   type="number"
                   step="0.25"
@@ -252,55 +263,55 @@ export default function InvestmentProfitEstimator({
               </label>
 
               <label className="afi-field">
-                <span>Expected Yield (kg)</span>
+                <span>{t('farming.profit.expectedYield')}</span>
                 <input
                   type="number"
                   min="0"
-                  placeholder="Enter kg"
+                  placeholder={isTa ? 'கிலோ உள்ளிடவும்' : 'Enter kg'}
                   value={formState.expectedYieldKg}
                   onChange={updateField('expectedYieldKg')}
                 />
               </label>
 
               <label className="afi-field">
-                <span>Local Market Selling Price (₹/kg)</span>
+                <span>{t('farming.profit.sellingPrice')}</span>
                 <input
                   type="number"
                   min="0"
                   step="0.5"
-                  placeholder="Enter ₹/kg"
+                  placeholder={isTa ? '₹/கிலோ உள்ளிடவும்' : 'Enter ₹/kg'}
                   value={formState.marketPricePerKg}
                   onChange={updateField('marketPricePerKg')}
                 />
               </label>
 
               <label className="afi-field">
-                <span>Seed Cost (₹)</span>
+                <span>{t('farming.profit.seedCost')}</span>
                 <input type="number" min="0" value={formState.seedCost} onChange={updateField('seedCost')} />
               </label>
 
               <label className="afi-field">
-                <span>Fertilizer / Compost Cost (₹)</span>
+                <span>{t('farming.profit.fertilizerCost')}</span>
                 <input type="number" min="0" value={formState.fertilizerCost} onChange={updateField('fertilizerCost')} />
               </label>
 
               <label className="afi-field">
-                <span>Soil Preparation Cost (₹)</span>
+                <span>{t('farming.profit.soilPrepCost')}</span>
                 <input type="number" min="0" value={formState.soilPrepCost} onChange={updateField('soilPrepCost')} />
               </label>
 
               <label className="afi-field">
-                <span>Irrigation Cost (₹)</span>
+                <span>{t('farming.profit.irrigationCost')}</span>
                 <input type="number" min="0" value={formState.irrigationCost} onChange={updateField('irrigationCost')} />
               </label>
 
               <label className="afi-field">
-                <span>Labour Cost (₹)</span>
+                <span>{t('farming.profit.labourCost')}</span>
                 <input type="number" min="0" value={formState.labourCost} onChange={updateField('labourCost')} />
               </label>
 
               <label className="afi-field">
-                <span>Other Expenses (₹)</span>
+                <span>{t('farming.profit.otherCost')}</span>
                 <input type="number" min="0" value={formState.otherCost} onChange={updateField('otherCost')} />
               </label>
             </div>
@@ -308,19 +319,19 @@ export default function InvestmentProfitEstimator({
 
           {/* Summary KPIs + Visual SVG Chart */}
           <div className="afi-subcard">
-            <h3 className="afi-h3">Financial Visualisation</h3>
+            <h3 className="afi-h3">{t('farming.profit.finVisTitle')}</h3>
 
             <div className="afi-finance-kpis">
               <div className="afi-fin-tile">
-                <span>TOTAL COST</span>
+                <span>{t('farming.profit.totalCost')}</span>
                 <strong className="is-terracotta">{formatInr(calc.totalCost)}</strong>
               </div>
               <div className="afi-fin-tile">
-                <span>EXPECTED REVENUE</span>
+                <span>{t('farming.profit.expectedRev')}</span>
                 <strong>{formatInr(calc.expectedRevenue)}</strong>
               </div>
               <div className="afi-fin-tile is-wide">
-                <span>NET PROFIT (REVENUE − COST)</span>
+                <span>{t('farming.profit.netProfit')}</span>
                 <strong className={calc.netProfit !== null && calc.netProfit >= 0 ? 'is-olive' : 'is-terracotta'}>
                   {formatInr(calc.netProfit)}
                 </strong>
@@ -328,12 +339,13 @@ export default function InvestmentProfitEstimator({
             </div>
 
             <div className="afi-chart-box">
-              <svg viewBox="0 0 420 135" className="afi-fin-svg" role="img" aria-label="Revenue, cost, and net profit chart">
+              <svg viewBox="0 0 420 135" className="afi-fin-svg" role="img" aria-label={t('farming.profit.finVisTitle')}>
                 {[
-                  { label: 'Expected Revenue', val: calc.expectedRevenue ?? 0, color: '#22864B', y: 18 },
-                  { label: 'Cultivation Cost', val: calc.totalCost ?? 0, color: '#D99B26', y: 58 },
+                  { key: 'rev', label: t('farming.profit.chartExpRev'), val: calc.expectedRevenue ?? 0, color: '#22864B', y: 18 },
+                  { key: 'cost', label: t('farming.profit.chartCultCost'), val: calc.totalCost ?? 0, color: '#D99B26', y: 58 },
                   {
-                    label: 'Net Profit',
+                    key: 'net',
+                    label: t('farming.profit.chartNetProfit'),
                     val: Math.max(calc.netProfit ?? 0, 0),
                     color: calc.netProfit !== null && calc.netProfit >= 0 ? '#171C17' : '#D94A6E',
                     y: 98,
@@ -341,14 +353,14 @@ export default function InvestmentProfitEstimator({
                 ].map((bar) => {
                   const widthPx = Math.max(4, Math.round((bar.val / maxSummaryBar) * 215));
                   return (
-                    <g key={bar.label}>
+                    <g key={bar.key}>
                       <text x="0" y={bar.y + 15} className="afi-svg-label">
                         {bar.label}
                       </text>
                       <rect x="122" y={bar.y} width="215" height="22" rx="6" fill="#EDEFE6" />
                       <rect x="122" y={bar.y} width={widthPx} height="22" rx="6" fill={bar.color} />
                       <text x="344" y={bar.y + 15} className="afi-svg-val">
-                        {bar.label === 'Net Profit' ? formatInr(calc.netProfit) : formatInr(bar.val > 0 ? bar.val : null)}
+                        {bar.key === 'net' ? formatInr(calc.netProfit) : formatInr(bar.val > 0 ? bar.val : null)}
                       </text>
                     </g>
                   );
@@ -357,7 +369,7 @@ export default function InvestmentProfitEstimator({
             </div>
 
             <div className="afi-cost-shares">
-              <h4 className="afi-h4">Cost Share Breakdown</h4>
+              <h4 className="afi-h4">{t('farming.profit.costShareTitle')}</h4>
               <div className="afi-share-list">
                 {costBreakdown.map((item) => {
                   const pct = calc.totalCost && calc.totalCost > 0 ? Math.round((item.val / calc.totalCost) * 100) : 0;
